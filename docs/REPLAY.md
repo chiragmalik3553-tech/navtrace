@@ -197,3 +197,7 @@ Every digest (state, command, event chain) uses the same non-cryptographic check
 ## Recovery (Phase 5)
 
 Recovery is implemented on top of this module; see [RECOVERY.md](RECOVERY.md). Resumption keeps the original session (initial state, events, sequence and digest chain) by rebuilding the engine through `dispatch`, instead of starting a new session from the recovered state.
+
+## What-if sessions (Phase 6)
+
+Alternative sessions are ordinary replay sessions with their own event 0 (the fork state); see [WHAT_IF.md](WHAT_IF.md). `forkSession` accepts a `ReplayTimeline` and reuses its verified checkpoints. The replay-session format is unchanged: lineage travels next to the session in an alternative-session record.

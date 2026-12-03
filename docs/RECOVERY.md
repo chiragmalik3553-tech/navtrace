@@ -184,3 +184,7 @@ Recovery is neither constant-time nor linear: it inherits the engine's state-siz
 
 - **Persistence (later phase).** Store `captureSession(engine)` (and optionally `engine.state`). On load, call `diagnoseSession(stored, { currentState })` and branch on `status`. Every input is JSON-compatible.
 - **Frontend (later phase).** Show `report.decisions` and `report.limitations`, ask for approval only when `requiresApproval` is true, and display `unverifiedEvents` so nothing is hidden from the user.
+
+## Alternative sessions (Phase 6)
+
+Recovery applies to alternative sessions unchanged: `diagnoseSession(record.session, …)` and `resumeRecovered` keep the alternative's own history. `openAlternativeSession` (in [WHAT_IF.md](WHAT_IF.md)) combines them with lineage validation and optional provenance verification. Partial recovery of an alternative remains an explicit `acceptPartialRecovery` on `record.session`.
