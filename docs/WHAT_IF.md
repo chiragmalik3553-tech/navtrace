@@ -95,7 +95,14 @@ No clocks, random values or global registry are involved.
    - **Graph edges** by scoped identity.
    - **Counters**, side-local event counts and lineage summaries.
    - **An identity-free `currentUrls` view.**
-4. **Unrelated sessions** (no verified common history) get `kind: 'UNRELATED'`:
+4. **Ancestry is reported separately from content (Phase 7A).** `relationship.ancestry` is one of:
+   - `SAME_SOURCE`: the same source object was passed for both sides;
+   - `VERIFIED_LINEAGE`: the lineage chains meet in a history verified by content;
+   - `CLAIMED_COMMON_FORK`: both lineages name the identical fork point and the fork states are content-equal, but the parent was not supplied;
+   - `NOT_ESTABLISHED`.
+
+   A verified common content prefix without established ancestry, such as two independently created sessions that received the same commands, is `kind: 'EQUIVALENT_CONTENT'`, not `SHARED_HISTORY`. Equivalent content is not evidence of shared ancestry. Its `shared`-scoped identifiers denote content-identical objects, not proven shared instances.
+5. **Unrelated sessions** (no verified common history) get `kind: 'UNRELATED'`:
    - no shared identifiers;
    - only identity-free content (URLs) is comparable;
    - an explanation is given. If both lineages name the same parent, the explanation asks for that parent in `context`, which is needed for siblings forked at *different* positions.

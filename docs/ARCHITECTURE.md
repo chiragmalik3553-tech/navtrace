@@ -1,6 +1,6 @@
 # NavTrace Engine Architecture
 
-Status: Phase 4. Core navigation engine (Phase 1), reliability hardening (Phase 2), branch restoration with a read-only query/graph API (Phase 3), deterministic replay with verified historical inspection (Phase 4, see [REPLAY.md](REPLAY.md)), self-healing recovery (Phase 5, see [RECOVERY.md](RECOVERY.md)), and what-if session forking and comparison (Phase 6, see [WHAT_IF.md](WHAT_IF.md)). No frontend or persistence yet.
+Status: Phase 4. Core navigation engine (Phase 1), reliability hardening (Phase 2), branch restoration with a read-only query/graph API (Phase 3), deterministic replay with verified historical inspection (Phase 4, see [REPLAY.md](REPLAY.md)), self-healing recovery (Phase 5, see [RECOVERY.md](RECOVERY.md)), what-if session forking and comparison (Phase 6, see [WHAT_IF.md](WHAT_IF.md)), and local IndexedDB persistence with verified import/export (Phase 7A, see [PERSISTENCE.md](PERSISTENCE.md)). No frontend yet.
 
 ## Overview
 
@@ -25,12 +25,14 @@ command (unknown) ──► NavigationEngine.dispatch ──► applyCommand ─
 | `engine/replay.ts` | Session capture, verified replay, historical states and graphs, checkpointed `ReplayTimeline`, prefix verification for recovery |
 | `engine/recovery.ts` | Diagnosis of sessions and current-state snapshots, complete and partial recovery, verified session resumption |
 | `engine/whatIf.ts` | Verified session forking, alternative sessions, fork lineage and provenance, lineage-aware session comparison |
+| `storage/sessionStore.ts` | IndexedDB persistence (idb): save, load, update, replace, rename, delete, list, recovery saving, export/import. The only module that touches browser storage |
+| `storage/records.ts`, `storage/exchange.ts` | Pure record validation and building, export/import parsing and verification |
 | `engine/eventLog.ts` | Append-only audit log, JSON-safe command copies |
 | `engine/digest.ts` | Deterministic state checksum |
 | `types/*.ts` | State, history, command, event and graph types |
 | `utils/helpers.ts`, `utils/constants.ts` | Identifier formatting/parsing, URL normalization, `deepFreeze`, limits |
 
-`storage/sessionStore.ts`, `src/hooks` and `src/components` are empty placeholders for later phases.
+`src/hooks` and `src/components` are empty placeholders for later phases.
 
 `NavigationEngine.dispatch` is a thin wrapper around the pure `recordStep(state, { seq, stateDigest, previousEventDigest }, input)`. That function snapshots the input, runs `applyCommand` and builds the event. Replay calls the same function, so it can never diverge from live behaviour.
 
@@ -122,6 +124,8 @@ Every attempted command produces one frozen `NavigationEvent` (`types/events.ts`
 | `recovery.property.test.ts` | Random state faults recovered exactly, with the resumed engine identical to an uninterrupted reference engine for random later commands (100 runs); random event and footer faults yielding exactly the expected verified prefix and an accepted continuation equal to the original log prefix (200 runs); fatal faults always unrecoverable (100 runs); generator sizing check |
 | `whatIf.test.ts` | Forking at 0, middle and latest positions from every source kind (including a custom initial state); all nine commands in an alternative; parent and sibling isolation; nested forks; invalid positions and options; unverifiable sources (FULL vs PREFIX); lineage validation and tampering; replay and recovery compatibility (reopen with VERIFIED, UNVERIFIED or mismatched provenance, including a forged but self-consistent lineage); comparison of parent and child, siblings with identical raw IDs, shared post-fork content prefixes, unrelated histories, siblings needing context, equal states with different lineage, two positions of one session; immutability |
 | `whatIf.property.test.ts` | Random parents, fork positions and alternative commands. The fork state equals the recorded state; the alternative runs like the independent reference model; the parent is unchanged; comparison is sound (every shared ID denotes identical content on both sides). Siblings stay isolated; nested forks have valid lineage and verifiable provenance (100 runs each) |
+| `storage.test.ts` | IndexedDB persistence under fake-indexeddb (24 tests; see [PERSISTENCE.md](PERSISTENCE.md#testing)) |
+| `storage.property.test.ts` | Random save/load/continue/update round trips and export/import of random parent and alternative pairs |
 | `replay.property.test.ts` | Replay versus independently recorded live states at random positions (with and without checkpoints, random intervals, JSON round trip, custom initial states); every single random modification is detected at exactly the modified event; every prefix before the modification still verifies |
 | `engine.property.test.ts` | fast-check properties (below) |
 

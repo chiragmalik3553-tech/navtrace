@@ -297,7 +297,7 @@ describe('session comparison', () => {
     const alt = fork(parent, { position: 13 })
     alt.dispatch({ type: 'VISIT', url: NEW_URL })
     const c = compare(parent, alt)
-    expect(c.relationship).toMatchObject({ kind: 'SHARED_HISTORY', basis: 'LINEAGE', commonAncestor: { source: 'left', position: 13 } })
+    expect(c.relationship).toMatchObject({ kind: 'SHARED_HISTORY', basis: 'LINEAGE', ancestry: 'VERIFIED_LINEAGE', commonAncestor: { source: 'left', position: 13 } })
     expect(c.left).toMatchObject({ position: N, eventCount: N, verification: 'LIVE_ENGINE', lineage: null })
     expect(c.right).toMatchObject({ position: 1, eventCount: 1, lineage: { depth: 1 } })
     expect(c.entries.createdRight.map((e) => [e.entry, e.url])).toEqual([[{ scope: 'right', id: 'entry-10' }, NEW_URL]])
@@ -315,7 +315,7 @@ describe('session comparison', () => {
     a.dispatch({ type: 'OPEN_TAB' })
     b.dispatch({ type: 'OPEN_TAB' })
     const c = compare(a, b)
-    expect(c.relationship).toMatchObject({ kind: 'SHARED_HISTORY', basis: 'CONTENT_PREFIX', commonAncestor: { position: 0 } })
+    expect(c.relationship).toMatchObject({ kind: 'SHARED_HISTORY', basis: 'CONTENT_PREFIX', ancestry: 'CLAIMED_COMMON_FORK', commonAncestor: { position: 0 } })
     expect(c.entries.createdLeft.map((e) => [e.entry, e.url])).toEqual([
       [{ scope: 'left', id: 'entry-10' }, 'https://left.test/'],
       [{ scope: 'left', id: 'entry-11' }, 'about:blank'],
@@ -372,15 +372,27 @@ describe('session comparison', () => {
     const at14 = fork(parent, { position: 14 }) // event 14 is a no-op FORWARD
     expect(at13.state).toEqual(at14.state)
     const c = compare(at13, at14)
-    expect(c.relationship).toMatchObject({ kind: 'SHARED_HISTORY', lineageEqual: false })
+    // Identical content, but different fork points and no parent supplied: ancestry is not established.
+    expect(c.relationship).toMatchObject({ kind: 'EQUIVALENT_CONTENT', ancestry: 'NOT_ESTABLISHED', lineageEqual: false })
     expect(c.left.stateDigest).toBe(c.right.stateDigest)
     expect(c.left.lineage!.fingerprint).not.toBe(c.right.lineage!.fingerprint)
+    expect(compare(at13, at14, { context: [parent] }).relationship).toMatchObject({ kind: 'SHARED_HISTORY', ancestry: 'VERIFIED_LINEAGE' })
+  })
+
+  it('does not treat identical content of independently created sessions as shared ancestry', () => {
+    const first = recordScript(RECOVERY_SCRIPT.slice(0, 8)).engine
+    const second = recordScript(RECOVERY_SCRIPT.slice(0, 8)).engine
+    expect(first.log).toEqual(second.log)
+    const c = compare(first, second)
+    expect(c.relationship).toMatchObject({ kind: 'EQUIVALENT_CONTENT', basis: 'CONTENT_PREFIX', ancestry: 'NOT_ESTABLISHED', commonAncestor: { position: 8 } })
+    expect(c.relationship.explanation).toMatch(/not .*ancestry/)
+    expect(compare(first, first).relationship).toMatchObject({ kind: 'SHARED_HISTORY', ancestry: 'SAME_SOURCE' })
   })
 
   it('compares two positions of the same session', () => {
     const { session } = recordScript()
     const c = compare({ source: session, position: 9 }, { source: session, position: 13 })
-    expect(c.relationship).toMatchObject({ kind: 'SHARED_HISTORY', basis: 'CONTENT_PREFIX', commonAncestor: { position: 9 } })
+    expect(c.relationship).toMatchObject({ kind: 'SHARED_HISTORY', basis: 'CONTENT_PREFIX', ancestry: 'SAME_SOURCE', commonAncestor: { position: 9 } })
     expect(c.left.verification).toBe('REPLAY_VERIFIED')
     expect(c.entries.createdLeft).toEqual([])
     expect(c.entries.createdRight.length).toBe(3)

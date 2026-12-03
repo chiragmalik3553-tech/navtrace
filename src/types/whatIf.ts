@@ -131,10 +131,26 @@ export interface CommonAncestor {
   counters: IdCounters
 }
 
+/**
+ * What establishes that the common history is genuinely shared ancestry:
+ * SAME_SOURCE: both sides were given the same source object;
+ * VERIFIED_LINEAGE: the sides' lineage chains meet in a history verified by content;
+ * CLAIMED_COMMON_FORK: both lineages name the identical fork point and the fork states are content-equal
+ *   (the parent itself was not supplied, so this rests on the lineage claims);
+ * NOT_ESTABLISHED: only content is equal, which is not evidence of shared ancestry.
+ */
+export type AncestryEvidence = 'SAME_SOURCE' | 'VERIFIED_LINEAGE' | 'CLAIMED_COMMON_FORK' | 'NOT_ESTABLISHED'
+
 export interface Relationship {
-  kind: 'SHARED_HISTORY' | 'UNRELATED'
+  /**
+   * SHARED_HISTORY: a verified common history with established ancestry.
+   * EQUIVALENT_CONTENT: a verified common content prefix without established ancestry.
+   * UNRELATED: no verified common history.
+   */
+  kind: 'SHARED_HISTORY' | 'EQUIVALENT_CONTENT' | 'UNRELATED'
   /** CONTENT_PREFIX: identical verified start and shared events; LINEAGE: through verified fork anchors. */
   basis: 'CONTENT_PREFIX' | 'LINEAGE' | null
+  ancestry: AncestryEvidence
   commonAncestor: CommonAncestor | null
   lineageEqual: boolean
   explanation: string

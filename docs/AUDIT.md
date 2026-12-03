@@ -75,6 +75,12 @@ The documented behaviours were preserved. Visiting the current URL is a no-op, c
 | Low | `copyCommand` kept `-0`, which JSON cannot represent, so a live (not JSON round-tripped) session containing it would fail replay's canonical-form check. | `-0` is logged as `0`; regression test in `replay.test.ts`. |
 | Low (design) | Events could not be tied to their position in a session; a modified command was only detectable through its effects. | Events gained `commandDigest` and a chained `eventDigest` (see REPLAY.md). |
 
+## Phase 7A findings
+
+| Severity | Finding | Fix |
+|---|---|---|
+| Medium | `compareSessions` reported `SHARED_HISTORY` for any two histories with identical verified start content and events, including independently created sessions. Equivalent content is not evidence of ancestry. | `relationship.ancestry` (`SAME_SOURCE`, `VERIFIED_LINEAGE`, `CLAIMED_COMMON_FORK`, `NOT_ESTABLISHED`) and a new kind `EQUIVALENT_CONTENT`. Regression tests in `whatIf.test.ts`; one Phase 6 expectation (equal states with different lineage) was updated accordingly |
+
 ## Performance notes for Phase 7
 
 The verified per-command cost is O(S log S): pre-validation, cloning, candidate validation, two transition snapshots, a deep freeze and a digest sort, each O(S). These numbers are unchanged from Phase 1. Opportunities, none implemented:
@@ -88,3 +94,4 @@ The verified per-command cost is O(S log S): pre-validation, cloning, candidate 
 - **Replay inherits the dispatch cost** (measured 0.37–1.57 ms per event for 500–2,000 events), so every optimization above speeds up replay equally. A checkpoint-aware verifier could also skip re-validating states it reached by verified replay *within the same timeline*, but only under the trusted-state rules above.
 - **Recovery costs two replays** (diagnosis, then rebuilding the resumed engine through `dispatch`; measured 3.1 s each at 2,000 events). A privileged rebuild from the verification pass's own events and states would halve this. It must not accept caller-supplied state or history, only the output of the same verification pass.
 - **Comparison replays parent histories** to verify lineage and common-ancestor states (1.1 s at 2,000 parent events). It could reuse caller-supplied verified `ReplayTimeline`s (already accepted as sides and as context), or cache verified ancestor states per timeline.
+- **Persistence:** load and import each cost two replays (diagnose plus rebuild): 6.3 s at 2,000 events under fake-indexeddb. Save costs one. The trusted-state and single-rebuild items above apply directly.

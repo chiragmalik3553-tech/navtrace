@@ -177,3 +177,13 @@ Measurements are in [RECOVERY.md](RECOVERY.md#complexity-measured).
 | Lineage | O(depth) metadata, ≈ 0.4 KiB per level |
 
 Measurements are in [WHAT_IF.md](WHAT_IF.md#complexity-measured).
+
+### Persistence (Phase 7A)
+
+| Operation | Time |
+|---|---|
+| `save` | One verification replay O(N · S log S), plus O(record) JSON copy and write |
+| `load`, `importRecords` | Two replays (diagnosis plus rebuild), plus O(record) read or parse and structural check |
+| `list`, `exists`, `rename`, `delete`, `exportRecords` | O(metadata) or O(record); no replay |
+
+Measurements are in [PERSISTENCE.md](PERSISTENCE.md#performance-measured-under-node-with-fake-indexeddb-not-browser-indexeddb).
