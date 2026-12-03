@@ -448,6 +448,8 @@ export type CompareResult =
   | { ok: false; failure: { code: 'INVALID_POSITION' | 'INVALID_LINEAGE' | 'SOURCE_UNVERIFIED'; message: string; side: 'left' | 'right' | 'context'; replayFailure?: ReplayFailure } }
 
 interface ResolvedSide {
+  /** The object the caller supplied (used only for SAME_SOURCE identity). */
+  source: unknown
   history: KnownHistory
   position: number
   state: BrowserState
@@ -491,16 +493,29 @@ function ancestryChain(side: ResolvedSide, known: KnownHistory[]): { history: Kn
   return chain
 }
 
-function findCommonAncestor(left: ResolvedSide, right: ResolvedSide, known: KnownHistory[]): { history: KnownHistory; position: number; basis: 'CONTENT_PREFIX' | 'LINEAGE' } | null {
+function findCommonAncestor(
+  left: ResolvedSide,
+  right: ResolvedSide,
+  known: KnownHistory[],
+): { common: { history: KnownHistory; position: number; basis: 'CONTENT_PREFIX' | 'LINEAGE' } | null; linked: boolean } {
   const leftChain = ancestryChain(left, known)
   const rightChain = ancestryChain(right, known)
+  // Verified lineage links the sides when their chains pass through the same known history.
+  const linked = leftChain.some((l) => rightChain.some((r) => r.history === l.history))
   for (const [i, l] of leftChain.entries()) {
     for (const [j, r] of rightChain.entries()) {
       const k = commonPrefix(l.history, r.history, Math.min(l.exit, r.exit))
-      if (k >= 0) return { history: l.history, position: k, basis: i === 0 && j === 0 ? 'CONTENT_PREFIX' : 'LINEAGE' }
+      if (k >= 0) return { common: { history: l.history, position: k, basis: i === 0 && j === 0 ? 'CONTENT_PREFIX' : 'LINEAGE' }, linked }
     }
   }
-  return null
+  return { common: null, linked }
+}
+
+/** Both lineages claim the identical fork point and identical fork states. */
+function claimsCommonFork(a: ForkLineage | null, b: ForkLineage | null): boolean {
+  if (!a || !b) return false
+  const anchor = (l: ForkLineage) => [l.parent.initialStateDigest, l.parent.position, l.parent.prefixEventDigest, l.forkStateDigest]
+  return canonicalJson(anchor(a)) === canonicalJson(anchor(b))
 }
 
 function lineageAnchors(lineage: ForkLineage | null): ForkLineage['parent'][] {
@@ -590,11 +605,11 @@ function resolveSide(input: unknown, label: 'left' | 'right'): { ok: true; side:
   }
   if (history.live && position === length) {
     const engine = history.live
-    return { ok: true, side: { history, position, state: engine.state, stateDigest: engine.log.at(-1)?.stateDigestAfter ?? engine.initialStateDigest, verification: 'LIVE_ENGINE' } }
+    return { ok: true, side: { source: spec.source, history, position, state: engine.state, stateDigest: engine.log.at(-1)?.stateDigestAfter ?? engine.initialStateDigest, verification: 'LIVE_ENGINE' } }
   }
   const at = history.timeline.stateAt(position)
   if (!at.ok) return { ok: false, failure: { code: 'SOURCE_UNVERIFIED', message: at.failure.message, side: label, replayFailure: at.failure } }
-  return { ok: true, side: { history, position, state: at.state, stateDigest: at.stateDigest, verification: 'REPLAY_VERIFIED' } }
+  return { ok: true, side: { source: spec.source, history, position, state: at.state, stateDigest: at.stateDigest, verification: 'REPLAY_VERIFIED' } }
 }
 
 /**
@@ -623,8 +638,16 @@ export function compareSessions(left: unknown, right: unknown, options: { contex
     known.push(resolved.history)
   }
 
-  const common = findCommonAncestor(l.side, r.side, known)
+  const { common, linked } = findCommonAncestor(l.side, r.side, known)
   const ancestorState = common ? stateAt(common.history, common.position) : null
+  const sameSource = typeof l.side.source === 'object' && l.side.source !== null && l.side.source === r.side.source
+  const ancestry = sameSource
+    ? 'SAME_SOURCE'
+    : linked
+      ? 'VERIFIED_LINEAGE'
+      : claimsCommonFork(l.side.history.lineage, r.side.history.lineage)
+        ? 'CLAIMED_COMMON_FORK'
+        : 'NOT_ESTABLISHED'
   const counters = ancestorState ? ancestorState.state.counters : null
   const leftScope = scopeWith(counters, 'left')
   const rightScope = scopeWith(counters, 'right')
@@ -633,16 +656,19 @@ export function compareSessions(left: unknown, right: unknown, options: { contex
   const relationship: Relationship =
     common && ancestorState
       ? {
-          kind: 'SHARED_HISTORY',
+          kind: ancestry === 'NOT_ESTABLISHED' ? 'EQUIVALENT_CONTENT' : 'SHARED_HISTORY',
           basis: common.basis,
+          ancestry,
           commonAncestor: { source: common.history.label, position: common.position, stateDigest: ancestorState.digest, counters: { ...ancestorState.state.counters } },
           lineageEqual,
           explanation:
-            common.basis === 'CONTENT_PREFIX'
-              ? `Both histories begin with identical verified content and share their first ${common.position} event(s). Identifiers that existed at that point are shared; later ones are scoped per side. This is a content match, not proof that both sessions are the same instance.`
-              : `The sides share verified history through lineage: the common ancestor is position ${common.position} of the ${common.history.label} history, confirmed by comparing fork states by content.`,
+            ancestry === 'NOT_ESTABLISHED'
+              ? `Both histories begin with identical verified content and share their first ${common.position} event(s), but no shared source or lineage establishes common ancestry: equivalent content is not evidence of ancestry. Identifiers below that point denote content-identical objects, not proven shared instances.`
+              : common.basis === 'CONTENT_PREFIX'
+                ? `Both histories begin with identical verified content and share their first ${common.position} event(s) (ancestry: ${ancestry}). Identifiers that existed at that point are shared; later ones are scoped per side.`
+                : `The sides share verified history through lineage: the common ancestor is position ${common.position} of the ${common.history.label} history, confirmed by comparing fork states by content.`,
         }
-      : { kind: 'UNRELATED', basis: null, commonAncestor: null, lineageEqual, explanation: unrelatedExplanation(l.side, r.side) }
+      : { kind: 'UNRELATED', basis: null, ancestry, commonAncestor: null, lineageEqual, explanation: unrelatedExplanation(l.side, r.side) }
 
   const leftEntries = mapOf(l.side.state.entries)
   const rightEntries = mapOf(r.side.state.entries)

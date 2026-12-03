@@ -13,7 +13,8 @@
 | Deterministic replay, session records, verified historical states and graphs, checkpointed timeline ([REPLAY.md](REPLAY.md)) | Phase 4 |
 | Self-healing recovery: diagnosis, complete and partial recovery, verified resumption ([RECOVERY.md](RECOVERY.md)) | Phase 5 |
 | What-if navigation: verified session forking, alternative sessions, lineage, session comparison ([WHAT_IF.md](WHAT_IF.md)). This is distinct from per-tab branch restoration | Phase 6 |
-| IndexedDB persistence, frontend | Not started |
+| Local IndexedDB persistence, revision-safe updates, verified loading, recovery saving, JSON export/import ([PERSISTENCE.md](PERSISTENCE.md)) | Phase 7A |
+| Performance optimization (7B), frontend | Not started |
 
 ## Command semantics
 

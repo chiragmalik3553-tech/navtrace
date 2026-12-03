@@ -29,6 +29,7 @@
     "@vitejs/devtools-rolldown": "^0.8.3",
     "@vitejs/devtools-vite": "^0.8.3",
     "@vitejs/plugin-react": "^6.3.0",
+    "fake-indexeddb": "^6.2.8",
     "fast-check": "^4.11.0",
     "oxlint": "^1.94.0",
     "prettier": "^3.10.2",
