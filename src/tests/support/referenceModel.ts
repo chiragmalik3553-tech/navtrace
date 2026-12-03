@@ -13,6 +13,15 @@ export const INVALID_URLS: unknown[] = ['', '   ', 'not a url', 'https://bad hos
 
 export const WELL_FORMED_TAB_IDS = Array.from({ length: 40 }, (_, i) => `tab-${i + 1}`)
 export const MALFORMED_TAB_IDS: unknown[] = ['tab-0', 'tab-x', '', 'TAB-1', 'tab-01', 3]
+export const MALFORMED_BRANCH_IDS: unknown[] = ['branch-0', 'branch-x', 'branch-1.5', 'branch-01', '', 'tab-1', 1, null]
+
+/** `branch-<n>` for a positive integer n written without leading zeros. */
+function isWellFormedBranchId(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.startsWith('branch-')) return false
+  const digits = value.slice('branch-'.length)
+  const n = Number(digits)
+  return Number.isInteger(n) && n >= 1 && String(n) === digits
+}
 
 export interface ModelEntry {
   id: string
@@ -147,7 +156,49 @@ export function modelStep(model: Model, input: unknown): ModelResult {
       model.active = (model.active + (command.type === 'NEXT_TAB' ? 1 : n - 1)) % n
       return applied
     }
+    case 'RESTORE_BRANCH': {
+      if (!isWellFormedBranchId(command.branchId)) return rejected('INVALID_BRANCH_ID')
+      const selected = model.archive.find((b) => b.id === command.branchId)
+      if (!selected) return rejected('UNKNOWN_BRANCH')
+      if (selected.tabId !== tab.id) return rejected('BRANCH_NOT_IN_ACTIVE_TAB')
+      restore(model, tab, selected)
+      return applied
+    }
     default:
       return rejected('UNKNOWN_COMMAND_TYPE')
   }
+}
+
+/**
+ * Model restoration, stated set-wise: the new history is the tip's chain of
+ * parents; every archived list of the tab keeps exactly its entries that are
+ * not on that chain (re-forked at the first kept entry's parent); the old
+ * history's entries that are not on the chain become one new branch.
+ */
+function restore(model: Model, tab: ModelTab, selected: ModelBranch): void {
+  const byId = new Map<string, ModelEntry>()
+  for (const e of tab.history) byId.set(e.id, e)
+  for (const b of model.archive) if (b.tabId === tab.id) for (const e of b.entries) byId.set(e.id, e)
+
+  const path: ModelEntry[] = []
+  for (let id: string | null = selected.entries[selected.entries.length - 1]!.id; id !== null; id = model.parents[id]!) {
+    path.unshift(byId.get(id)!)
+  }
+  const onPath = (e: ModelEntry) => path.some((p) => p.id === e.id)
+  const refork = (entries: ModelEntry[]) => {
+    const fork = model.parents[entries[0]!.id]!
+    return { fork, replacedBy: path[path.findIndex((p) => p.id === fork) + 1]!.id, entries }
+  }
+
+  const archive: ModelBranch[] = []
+  for (const b of model.archive) {
+    const kept = b.tabId === tab.id ? b.entries.filter((e) => !onPath(e)) : b.entries
+    if (kept.length === b.entries.length) archive.push(b)
+    else if (kept.length > 0) archive.push({ id: b.id, tabId: b.tabId, ...refork(kept) })
+  }
+  const displaced = tab.history.filter((e) => !onPath(e))
+  if (displaced.length > 0) archive.push({ id: `branch-${model.next.branch++}`, tabId: tab.id, ...refork(displaced) })
+  model.archive = archive
+  tab.history = path
+  tab.index = path.length - 1
 }

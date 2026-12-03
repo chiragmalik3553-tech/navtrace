@@ -1,6 +1,6 @@
 # NavTrace Engine Architecture
 
-Status: Phase 1 (core navigation engine). No frontend, persistence, replay, recovery, branch restoration or what-if navigation yet.
+Status: Phase 3. Core navigation engine (Phase 1), reliability hardening (Phase 2), and branch restoration with a read-only query/graph API (Phase 3). No frontend, persistence, replay, recovery or what-if navigation yet.
 
 ## Overview
 
@@ -20,10 +20,11 @@ command (unknown) ──► NavigationEngine.dispatch ──► applyCommand ─
 | `engine/stack.ts` | Array-backed LIFO stack operations |
 | `engine/tabCycle.ts` | Circular doubly linked list of tabs |
 | `engine/history.ts` | VISIT, BACK and FORWARD on one tab's history |
-| `engine/branchManager.ts` | Archiving discarded forward history, discarding a closed tab's branches |
+| `engine/branchManager.ts` | Archiving discarded forward history, branch restoration (`restoreBranch`), discarding a closed tab's branches |
+| `engine/queries.ts` | Read-only query API: branches, active path, ancestry, navigation graph |
 | `engine/eventLog.ts` | Append-only audit log, JSON-safe command copies |
 | `engine/digest.ts` | Deterministic state checksum |
-| `types/*.ts` | State, history, command and event types |
+| `types/*.ts` | State, history, command, event and graph types |
 | `utils/helpers.ts`, `utils/constants.ts` | Identifier formatting/parsing, URL normalization, `deepFreeze`, limits |
 
 `engine/replay.ts`, `engine/recovery.ts`, `storage/sessionStore.ts`, `src/hooks` and `src/components` are empty placeholders for later phases.
@@ -106,7 +107,9 @@ Every attempted command produces one frozen `NavigationEvent` (`types/events.ts`
 | `history.test.ts` | VISIT/BACK/FORWARD, empty stacks, URL validation, duplicate URLs, forward invalidation and archiving, tab independence, several branches from one fork, forks that are later archived, cleanup on close |
 | `tabCycle.test.ts` | OPEN/CLOSE/SWITCH/NEXT/PREVIOUS, wrap-around, single tab, last tab, ID reuse, invalid IDs |
 | `engine.test.ts` | Command validation, transactional rollback, faulty-executor rejection, corrupted input states (including cyclic objects), constructor boundary, immutability of states/log/events, command snapshot and replay consistency (`__proto__`, throwing and unstable getters, inherited properties), digest equivalence, determinism |
-| `validator.test.ts` | Each structural invariant on hand-corrupted states; transition rules on structurally valid but wrong post-states |
+| `validator.test.ts` | Each structural invariant on hand-corrupted states (including a parent cycle hidden among archived branches); transition rules on structurally valid but wrong post-states, including wrong restorations |
+| `branching.test.ts` | RESTORE_BRANCH: simple, multi-entry, sibling switching, several branches from one fork, nested (archived fork), partial segment consumption, forward entries on the active path, repeated URLs, rejections, closed tabs, isolation of other tabs, deterministic logs |
+| `queries.test.ts` | Query API results, the navigation graph (statuses, depths, edges, repeated URLs), detached deep-frozen results |
 | `engine.property.test.ts` | fast-check properties (below) |
 
 Property-based tests (fast-check, random seed per run; on failure fast-check prints the seed and the shrunk counterexample):
@@ -126,7 +129,40 @@ Property-based tests (fast-check, random seed per run; on failure fast-check pri
   - feeding the logged commands, after a JSON round trip, into a fresh engine reproduces an identical log and state.
 - **Corrupted states** (300 runs): a random valid state is corrupted in one of four ways (a link redirected to another or missing tab, a tab deleted from the map, a missing active tab, a missing head). The corruption is always detected, `applyCommand` rejects it with `CORRUPTED_STATE` without changing it, and the constructor throws `InvalidStateError`.
 
-Sensitivity checks: bugs were deliberately introduced one at a time, and the suite caught each one. Phase 1 used three: the wrong neighbour activated on close, the archive order reversed, and forward history dropped instead of archived. Phase 2 added three more: the close-tab rule changed identically in *both* the executor and the transition validator (caught only by the reference model, as intended), a stale log snapshot, and executing the raw input instead of the logged snapshot.
+Phase 3 additions to the property tests:
+
+- The reference model implements RESTORE_BRANCH set-wise on its own lists. The new path is the tip's chain of parents; each archived list keeps its off-path entries; the old history's off-path entries become a new branch. The generators add restoration commands that pick real branch IDs from the *model's* archive at run time (mostly the active tab's, sometimes another tab's), plus random and malformed IDs. A sampling test asserts that the generators really produce applied restorations: more than 100 across 20 fixed-seed sequences of 200 commands.
+- The navigation graph of every open tab is compared with the model tree (150 runs): node statuses and branches, parent links, depths, edge count, the active path, and deep-frozen results.
+- Redirecting any parent link to create an ancestry cycle is always detected (200 runs).
+
+Sensitivity checks: bugs were deliberately introduced one at a time, and the suite caught each one.
+
+- **Phase 1** (three): the wrong neighbour activated on close, the archive order reversed, and forward history dropped instead of archived.
+- **Phase 2** (three): the close-tab rule changed identically in *both* the executor and the transition validator (caught only by the reference model, as intended), a stale log snapshot, and executing the raw input instead of the logged snapshot.
+- **Phase 3** (four):
+  - the displaced branch reusing the restored branch's ID, changed in both executor and validator (15 failures, through the model);
+  - a trimmed segment keeping its old fork;
+  - Forward not cleared on restore;
+  - the ancestry check disabled (caught only by the dedicated hidden-cycle test; the random cycle property also trips the neighbouring-chain checks).
+
+## Branch restoration and the navigation graph
+
+`RESTORE_BRANCH` is an ordinary command in the transaction pipeline. It is parsed (`INVALID_BRANCH_ID`), executed on a candidate (`UNKNOWN_BRANCH`, `BRANCH_NOT_IN_ACTIVE_TAB`), then structurally and transition-validated, and committed atomically or rejected with the state unchanged. It is logged in the same event format. Its semantics and examples are in [FEATURES.md](FEATURES.md#branch-restoration).
+
+**No data-model change was needed.** Phase 1 already gives every entry a parent and partitions each tab's entries into the active path and archived segments. Restoration re-splits those chains against the restored path:
+
+- **Executor** (`branchManager.restoreBranch`): cuts each chain at its first entry not on the path, using a position map of the path.
+- **Transition validator:** derives the expected result differently, by filtering every chain's entries by path membership and re-forking each remainder at its first entry's parent.
+- **Reference model:** has its own list-based version.
+
+All three implement the same specification. A bug shared by the executor and the validator is caught by the model.
+
+Design decisions specific to restoration:
+
+- **Branch identity is the tip.** A partially consumed branch keeps its ID because its tip is unchanged. The restored branch is consumed. The displaced active suffix always gets a *new* ID from the counter, so IDs are never reused and stay deterministic.
+- **`replacedByEntryId`** of a re-forked or new segment is the entry that follows its fork on the restored path, which keeps the "replacement is a sibling" invariant true.
+- **No no-op case.** An archived branch is never on the active path, so a valid restoration always changes the state.
+- **Read API.** The query functions are pure functions over a state (`engine.state`), matching the engine's functional core. They return deep-frozen copies. The graph is a plain node/edge list with deterministic IDs and no layout, ready for a future frontend.
 
 ## Design decisions
 
@@ -140,6 +176,9 @@ Sensitivity checks: bugs were deliberately introduced one at a time, and the sui
 - **Closing a tab deletes its entries and archived branches.** The event log still records them. Reopening closed tabs is out of scope.
 
 ## Known limitations
+
+- **Branch lookup is a linear scan** of the archive (O(B)). Branch IDs are ascending, so a binary search is possible later.
+- **The archive grows with every switch.** Restoration never deletes history, so each sibling switch moves the displaced suffix into a new branch. Branch count is bounded by the number of distinct tips, but IDs grow without bound over a session.
 
 - **Per-command cost is O(state size).** Every command clones, validates (pre-state, candidate and transition), freezes and digests the whole state, so a session of n commands costs O(n²). Measured on one development machine (Vitest, single run, not a benchmark): 1,000 commands took 0.83 ms per command (651 entries); 8,000 commands took 7.2 ms per command (5,201 entries). Fine for interactive sessions of hundreds to a few thousand commands; not for very long sessions. Possible fixes include caching validation of frozen committed states, structural sharing, and incremental validation.
 - **The hash map never shrinks** after deletions.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NavigationEngine, cloneState } from '../engine/engine'
+import { NavigationEngine, cloneState, createInitialState } from '../engine/engine'
 import { hashMapDelete, hashMapGet, hashMapSet } from '../engine/hashMap'
 import { validateState, validateTransition } from '../engine/validator'
 import type { BrowserState, TabId, TabNode } from '../types/browser'
@@ -278,5 +278,75 @@ describe('validateTransition', () => {
     engine.dispatch({ type: 'FORWARD' })
     const found = validateTransition(before, engine.state, { type: 'BACK' })
     expect(found.map((v) => v.code)).toContain('HISTORY_INCORRECT')
+  })
+})
+
+describe('validateState: navigation ancestry', () => {
+  /**
+   * Entries 2 and 3 are each other's parent. Every chain, fork, sibling and
+   * reference-count check passes locally; only an ancestry walk finds the cycle.
+   */
+  function cyclicState(): BrowserState {
+    const state = cloneState(createInitialState())
+    const entry = (n: number, parent: number) => ({
+      id: `entry-${n}` as EntryId, tabId: 'tab-1' as const, url: A, parentId: `entry-${parent}` as EntryId,
+    })
+    for (const [n, parent] of [[2, 3], [3, 2], [4, 3], [5, 2]] as const) hashMapSet(state.entries, `entry-${n}`, entry(n, parent))
+    const branchOf = (n: number, fork: number, entryNumber: number, replacedBy: number) => ({
+      id: `branch-${n}` as const, tabId: 'tab-1' as const, forkEntryId: `entry-${fork}` as EntryId,
+      replacedByEntryId: `entry-${replacedBy}` as EntryId, entryIds: [`entry-${entryNumber}` as EntryId],
+    })
+    state.archive = [branchOf(1, 3, 2, 4), branchOf(2, 2, 3, 5), branchOf(3, 3, 4, 2), branchOf(4, 2, 5, 3)]
+    state.counters = { nextTabId: 2, nextEntryId: 6, nextBranchId: 5 }
+    return state
+  }
+
+  it('detects a parent cycle hidden among archived branches', () => {
+    expect(codes(cyclicState())).toContain('NAVIGATION_CYCLE')
+  })
+})
+
+describe('validateTransition: RESTORE_BRANCH', () => {
+  /** tab-1: live blank -> A -> D, with sibling branches branch-1 [B] and branch-2 [C], all forked at A. */
+  function siblings(): NavigationEngine {
+    const engine = new NavigationEngine()
+    for (const command of [
+      { type: 'VISIT', url: A }, { type: 'VISIT', url: B }, { type: 'BACK' },
+      { type: 'VISIT', url: C }, { type: 'BACK' }, { type: 'VISIT', url: 'https://d.test/' },
+    ]) engine.dispatch(command)
+    return engine
+  }
+
+  it('accepts a correct restoration', () => {
+    const engine = siblings()
+    const before = engine.state
+    engine.dispatch({ type: 'RESTORE_BRANCH', branchId: 'branch-1' })
+    expect(validateTransition(before, engine.state, { type: 'RESTORE_BRANCH', branchId: 'branch-1' })).toEqual([])
+  })
+
+  it('detects that a different branch was restored', () => {
+    const engine = siblings()
+    const before = engine.state
+    engine.dispatch({ type: 'RESTORE_BRANCH', branchId: 'branch-2' })
+    expect(validateState(engine.state)).toEqual([])
+    const found = validateTransition(before, engine.state, { type: 'RESTORE_BRANCH', branchId: 'branch-1' })
+    expect(found.map((v) => v.code)).toContain('HISTORY_INCORRECT')
+    expect(found.map((v) => v.code)).toContain('ARCHIVE_INCORRECT')
+  })
+
+  it('detects a restoration that dropped the displaced page instead of archiving it', () => {
+    const engine = new NavigationEngine()
+    for (const command of [{ type: 'VISIT', url: A }, { type: 'VISIT', url: B }, { type: 'BACK' }, { type: 'VISIT', url: C }]) {
+      engine.dispatch(command)
+    }
+    const before = engine.state
+    engine.dispatch({ type: 'RESTORE_BRANCH', branchId: 'branch-1' })
+    const after = cloneState(engine.state)
+    const displaced = after.archive.pop()!
+    for (const id of displaced.entryIds) hashMapDelete(after.entries, id)
+    after.counters.nextBranchId--
+    expect(validateState(after)).toEqual([])
+    const found = validateTransition(before, after, { type: 'RESTORE_BRANCH', branchId: 'branch-1' })
+    expect(found.map((v) => v.code)).toEqual(expect.arrayContaining(['ENTRIES_INCORRECT', 'ARCHIVE_INCORRECT', 'COUNTERS_INCORRECT']))
   })
 })

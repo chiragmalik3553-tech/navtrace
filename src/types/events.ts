@@ -1,4 +1,5 @@
 import type { TabId } from './browser'
+import type { BranchId } from './history'
 
 export type CommandType =
   | 'VISIT'
@@ -9,6 +10,7 @@ export type CommandType =
   | 'SWITCH_TAB'
   | 'NEXT_TAB'
   | 'PREVIOUS_TAB'
+  | 'RESTORE_BRANCH'
 
 export type Command =
   | { type: 'VISIT'; url: string }
@@ -19,6 +21,8 @@ export type Command =
   | { type: 'SWITCH_TAB'; tabId: TabId }
   | { type: 'NEXT_TAB' }
   | { type: 'PREVIOUS_TAB' }
+  /** Makes an archived branch of the active tab the active path (see docs/FEATURES.md). */
+  | { type: 'RESTORE_BRANCH'; branchId: BranchId }
 
 /** applied: state changed. noop: valid command with nothing to do. rejected: state unchanged because of an error. */
 export type Outcome = 'applied' | 'noop' | 'rejected'
@@ -42,6 +46,12 @@ export type RejectionReason =
   /** The tab ID is well-formed but no such tab is open. */
   | 'UNKNOWN_TAB'
   | 'CANNOT_CLOSE_LAST_TAB'
+  /** The branch ID is not of the form `branch-<positive integer>`. */
+  | 'INVALID_BRANCH_ID'
+  /** The branch ID is well-formed but not in the archive (never created, consumed, or its tab was closed). */
+  | 'UNKNOWN_BRANCH'
+  /** The branch exists but belongs to a tab other than the active tab. */
+  | 'BRANCH_NOT_IN_ACTIVE_TAB'
   /** The executed candidate failed structural or transition validation. */
   | 'INVARIANT_VIOLATION'
   /** The executor threw. */

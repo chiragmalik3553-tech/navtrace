@@ -50,7 +50,9 @@ When VISIT runs while the forward stack is non-empty, the forward stack is drain
 - `replacedByEntryId`: the newly visited entry.
 - `entryIds`: the discarded entries, nearest to the fork first, each one the parent of the next.
 
-Archived entries stay in `entries`. Branches are never restored in Phase 1. Closing a tab removes its branches.
+Archived entries stay in `entries`. `RESTORE_BRANCH` makes a branch the active path again. It consumes that branch, trims overlapping branches (keeping their IDs and tips, re-forking them), and archives the displaced active suffix as a new branch; see [FEATURES.md](FEATURES.md#branch-restoration). Closing a tab removes its branches.
+
+**Partition invariant:** a tab's entries are split into disjoint parent-linked chains, namely the live path and the archived segments. A segment's fork may itself lie in another archived segment (nested branches).
 
 ## Navigation parent relationships
 
@@ -79,6 +81,7 @@ Checked by `validateState` on every input state and every applied candidate:
 | Histories | Linear history is a parent chain starting from `null` | `INVALID_PARENT` |
 | Uniqueness | Each entry is referenced exactly once across all histories and branches | `DUPLICATE_ENTRY_REFERENCE`, `ORPHAN_ENTRY` |
 | Archive | Branch IDs unique and ascending; tab open; non-empty; fork exists in the same tab; replacement is a sibling (child of the fork); branch entries chain from the fork | `INVALID_BRANCH`, `INVALID_PARENT` |
+| Ancestry (Phase 3) | Following parent links from every entry reaches its own tab's root (the first live entry) without revisiting an entry: no cycles, complete reachability | `NAVIGATION_CYCLE`, `UNREACHABLE_ENTRY` |
 | Any | Data that cannot be read as the expected shape | `MALFORMED_STATE` |
 
 Transition-specific rules (forward invalidation, preservation of unrelated tabs, the correct active tab and so on) are separate and are listed in [ARCHITECTURE.md](ARCHITECTURE.md#two-validation-layers).
@@ -97,6 +100,11 @@ Notation: T = open tabs, E = stored entries (live and archived), B = archived br
 | Archive forward branch | O(F) | Drains the forward stack |
 | Close tab: discard history and branches | O(H + B + A) | H = the tab's live entries, A = its archived entries |
 | Ring traversal (validation only) | O(T) | |
+| Branch lookup by ID | O(B) | Linear scan of the archive |
+| Ancestry reconstruction (`entryAncestry`) | O(D) | D = depth of the entry; one hash lookup per ancestor |
+| Branch restoration (`restoreBranch`) | O(D + L + A_t + B) | L = live entries of the tab, A_t = its archived entries; one path-position map, one cut per chain |
+| Navigation graph (`getNavigationGraph`) | O(N log N + B) | N = the tab's entries; sort by entry number; depths memoized (O(N)) |
+| Other queries | O(B), O(L) or O(D) | Plus copying the result |
 
 ### Complete cost of one dispatched command
 
@@ -120,6 +128,12 @@ These figures were re-checked line by line against the implementation in the Pha
 Space: one live state, plus one O(S) candidate during dispatch. Each committed state is a separate full copy; old states are only retained if a caller keeps references. The log grows by O(1 + command size) per command.
 
 Over a session of n commands, S grows by at most O(1) per command, so total time is **O(n² log n)** worst case.
+
+Phase 3 effect on the per-command cost:
+
+- **Structural validation** gains the ancestry check, which is O(E) because each entry is walked once (memoized). The O(S) bound is unchanged.
+- **RESTORE_BRANCH** costs the shared O(S log S) (clone, two validations, freeze, digest) plus the O(D + L + A_t + B) restoration and an O(S) transition derivation. The executor itself is never the bottleneck.
+- **Query functions** are not part of dispatch; each call costs only what is listed above.
 
 Measured (one development machine, Node 26, single Vitest run, deterministic 60% VISIT / 20% BACK / 10% NEXT_TAB / 5% OPEN_TAB / 5% FORWARD mix; indicative only):
 

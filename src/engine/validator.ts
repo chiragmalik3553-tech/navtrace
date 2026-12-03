@@ -214,6 +214,54 @@ function checkEntries(
   for (const id of entries.keys()) {
     if (!references.has(id)) report('ORPHAN_ENTRY', `entry ${id} is not referenced by any history or branch`)
   }
+
+  checkAncestry(tabs, entries, report)
+}
+
+/**
+ * Every entry must reach its own tab's root (the first entry of the tab's
+ * live history) by following parent links, without revisiting an entry.
+ * The chain checks above only look at neighbouring entries, so archived
+ * segments whose forks point into each other could otherwise form a cycle.
+ * Each entry is walked at most once (memoized), so this is O(E).
+ */
+function checkAncestry(tabs: Map<string, TabNode>, entries: Map<string, NavigationEntry>, report: Report): void {
+  const roots = new Map<string, string>()
+  for (const [tabId, node] of tabs) {
+    const history: unknown = isRecord(node) ? node.history : undefined
+    if (isRecord(history) && Array.isArray(history.back)) {
+      const root: unknown = history.back.length > 0 ? history.back[0] : history.current
+      if (typeof root === 'string') roots.set(tabId, root)
+    }
+  }
+  const verdict = new Map<string, boolean>()
+  for (const start of entries.keys()) {
+    const trail: string[] = []
+    const onTrail = new Set<string>()
+    let reachesRoot = false
+    for (let id: string | null = start; ; ) {
+      const known = verdict.get(id)
+      if (known !== undefined) {
+        reachesRoot = known
+        break
+      }
+      if (onTrail.has(id)) {
+        report('NAVIGATION_CYCLE', `entry ${id} is its own ancestor`)
+        break
+      }
+      const entry = entries.get(id)
+      if (!isRecord(entry)) break // missing ancestors are reported by the chain checks
+      trail.push(id)
+      onTrail.add(id)
+      if (entry.parentId === null) {
+        reachesRoot = roots.get(entry.tabId) === id
+        if (!reachesRoot) report('UNREACHABLE_ENTRY', `entry ${id} has no parent but is not the root of tab ${String(entry.tabId)}`)
+        break
+      }
+      id = entry.parentId
+    }
+    for (const id of trail) verdict.set(id, reachesRoot)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +324,8 @@ function deriveExpected(before: Snapshot, command: Command): { expected: Snapsho
   const n = e.order.length
   const activeIndex = e.order.indexOf(e.active)
   const history = e.histories.get(e.active)!
-  const historyCommand = command.type === 'VISIT' || command.type === 'BACK' || command.type === 'FORWARD'
+  const historyCommand =
+    command.type === 'VISIT' || command.type === 'BACK' || command.type === 'FORWARD' || command.type === 'RESTORE_BRANCH'
   const focus = historyCommand ? e.active : null
 
   switch (command.type) {
@@ -343,6 +392,36 @@ function deriveExpected(before: Snapshot, command: Command): { expected: Snapsho
     case 'PREVIOUS_TAB':
       e.active = e.order[(activeIndex - 1 + n) % n]!
       break
+    case 'RESTORE_BRANCH': {
+      const selected = e.archive.find((branch) => branch.id === command.branchId)
+      if (!selected || selected.tabId !== e.active) break
+      // Expected active path: the tip's ancestry, built by parent lookups.
+      const tip = selected.entryIds[selected.entryIds.length - 1]!
+      const path: EntryId[] = []
+      for (let id: EntryId | null = tip; id !== null && path.length <= e.entries.size; id = e.entries.get(id)?.parentId ?? null) {
+        path.unshift(id)
+      }
+      const onPath = new Set(path)
+      const offPath = (ids: EntryId[]): EntryId[] => ids.filter((id) => !onPath.has(id))
+      const reArchived = (entryIds: EntryId[]) => {
+        const forkEntryId = e.entries.get(entryIds[0]!)!.parentId!
+        return { forkEntryId, replacedByEntryId: path[path.indexOf(forkEntryId) + 1]!, entryIds }
+      }
+      // Each of the tab's segments keeps exactly its entries that are not on the path.
+      e.archive = e.archive.flatMap((branch) => {
+        if (branch.tabId !== e.active) return [branch]
+        const rest = offPath(branch.entryIds)
+        if (rest.length === branch.entryIds.length) return [branch]
+        return rest.length === 0 ? [] : [{ id: branch.id, tabId: branch.tabId, ...reArchived(rest) }]
+      })
+      // The old live entries that are not on the path form one new branch.
+      const displaced = offPath([...history.back, history.current, ...[...history.forward].reverse()])
+      if (displaced.length > 0) {
+        e.archive.push({ id: `branch-${e.counters.nextBranchId++}`, tabId: e.active, ...reArchived(displaced) })
+      }
+      e.histories.set(e.active, { back: path.slice(0, -1), current: tip, forward: [] })
+      break
+    }
   }
   return { expected: e, focus }
 }

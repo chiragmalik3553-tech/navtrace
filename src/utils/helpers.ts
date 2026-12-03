@@ -23,6 +23,10 @@ export function isTabId(value: unknown): value is TabId {
   return parseId(value, 'tab') !== null
 }
 
+export function isBranchId(value: unknown): value is BranchId {
+  return parseId(value, 'branch') !== null
+}
+
 /** `scheme:rest` with no whitespace; the scheme follows RFC 3986. */
 const URL_PATTERN = /^[a-z][a-z0-9+.-]*:\S+$/i
 

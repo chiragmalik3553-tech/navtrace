@@ -4,10 +4,10 @@
  */
 import type { BrowserState, TabId, TabNode } from '../types/browser'
 import type { NoopReason } from '../types/events'
-import type { EntryId } from '../types/history'
+import type { EntryId, NavigationEntry } from '../types/history'
 import { formatEntryId } from '../utils/helpers'
 import { archiveForwardBranch } from './branchManager'
-import { hashMapDelete, hashMapGet, hashMapSet } from './hashMap'
+import { type HashMap, hashMapDelete, hashMapGet, hashMapSet } from './hashMap'
 import { stackIsEmpty, stackPop, stackPush } from './stack'
 
 export type HistoryResult = { kind: 'applied' } | { kind: 'noop'; reason: NoopReason }
@@ -60,4 +60,23 @@ export function goForward(tab: TabNode): HistoryResult {
   stackPush(tab.history.back, tab.history.current)
   tab.history.current = target
   return { kind: 'applied' }
+}
+
+/**
+ * Entry IDs from the tab root down to `entryId` (inclusive), following
+ * parent links. Returns null if `entryId` does not exist. Throws if an
+ * ancestor is missing or the parent links form a cycle, neither of which
+ * can occur in a structurally valid state. O(D) for depth D.
+ */
+export function entryAncestry(entries: HashMap<NavigationEntry>, entryId: EntryId): EntryId[] | null {
+  if (hashMapGet(entries, entryId) === undefined) return null
+  const reversed: EntryId[] = []
+  for (let id: EntryId | null = entryId; id !== null; ) {
+    const entry: NavigationEntry | undefined = hashMapGet(entries, id)
+    if (!entry) throw new Error(`ancestor ${id} of ${entryId} does not exist`)
+    if (reversed.length >= entries.size) throw new Error(`ancestry of ${entryId} contains a cycle`)
+    reversed.push(id)
+    id = entry.parentId
+  }
+  return reversed.reverse()
 }

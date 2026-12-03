@@ -26,8 +26,8 @@ import type {
 } from '../types/events'
 import type { NavigationEntry } from '../types/history'
 import { NEW_TAB_URL } from '../utils/constants'
-import { deepFreeze, formatEntryId, formatTabId, isTabId, normalizeUrl } from '../utils/helpers'
-import { discardBranchesOfTab } from './branchManager'
+import { deepFreeze, formatEntryId, formatTabId, isBranchId, isTabId, normalizeUrl } from '../utils/helpers'
+import { discardBranchesOfTab, restoreBranch } from './branchManager'
 import { stateDigest } from './digest'
 import { EventLog, copyCommand } from './eventLog'
 import { cloneHashMap, createHashMap, hashMapGet, hashMapHas, hashMapSet } from './hashMap'
@@ -106,6 +106,7 @@ const COMMAND_TYPES: readonly CommandType[] = [
   'SWITCH_TAB',
   'NEXT_TAB',
   'PREVIOUS_TAB',
+  'RESTORE_BRANCH',
 ]
 
 export type ParseResult =
@@ -131,7 +132,7 @@ export function parseCommand(input: unknown): ParseResult {
 function parseFields(input: unknown): ParseResult {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return MALFORMED
   const own = (key: string): unknown => (Object.hasOwn(input, key) ? (input as Record<string, unknown>)[key] : undefined)
-  const raw = { type: own('type'), url: own('url'), tabId: own('tabId') }
+  const raw = { type: own('type'), url: own('url'), tabId: own('tabId'), branchId: own('branchId') }
   if (typeof raw.type !== 'string') return MALFORMED
   const type = COMMAND_TYPES.find((known) => known === raw.type)
   if (type === undefined) return { ok: false, reason: 'UNKNOWN_COMMAND_TYPE', commandType: null }
@@ -151,6 +152,8 @@ function parseFields(input: unknown): ParseResult {
       return isTabId(raw.tabId) ? { ok: true, command: { type, tabId: raw.tabId } } : fail('INVALID_TAB_ID')
     case 'SWITCH_TAB':
       return isTabId(raw.tabId) ? { ok: true, command: { type, tabId: raw.tabId } } : fail('INVALID_TAB_ID')
+    case 'RESTORE_BRANCH':
+      return isBranchId(raw.branchId) ? { ok: true, command: { type, branchId: raw.branchId } } : fail('INVALID_BRANCH_ID')
     case 'BACK':
     case 'FORWARD':
     case 'NEXT_TAB':
@@ -217,6 +220,14 @@ export function executeCommand(state: BrowserState, command: Command): Execution
       if (state.tabs.size === 1) return { kind: 'noop', reason: 'SINGLE_TAB_CYCLE', target: active.id }
       state.activeTabId = command.type === 'NEXT_TAB' ? active.nextId : active.prevId
       return { kind: 'applied', target: state.activeTabId }
+    }
+
+    case 'RESTORE_BRANCH': {
+      const branch = state.archive.find((candidate) => candidate.id === command.branchId)
+      if (!branch) return { kind: 'rejected', reason: 'UNKNOWN_BRANCH', target: active.id }
+      if (branch.tabId !== active.id) return { kind: 'rejected', reason: 'BRANCH_NOT_IN_ACTIVE_TAB', target: active.id }
+      restoreBranch(state, active, branch)
+      return { kind: 'applied', target: active.id }
     }
   }
 }
