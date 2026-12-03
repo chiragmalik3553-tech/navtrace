@@ -167,3 +167,13 @@ Measurements are in [REPLAY.md](REPLAY.md#complexity-measured).
 | `resumeRecovered`, `acceptPartialRecovery` | Rebuild through `dispatch`: O(k · S log S) for k verified events |
 
 Measurements are in [RECOVERY.md](RECOVERY.md#complexity-measured).
+
+### What-if sessions (Phase 6)
+
+| Operation | Time |
+|---|---|
+| `forkSession` | Full verification O(N · S log S) (default), or prefix O(k · S log S), or from a verified timeline O(interval · S log S); plus O(S) adoption |
+| `compareSessions` | O(k · S log S) replay for provenance and common-ancestor states; O(S) scoped comparison |
+| Lineage | O(depth) metadata, ≈ 0.4 KiB per level |
+
+Measurements are in [WHAT_IF.md](WHAT_IF.md#complexity-measured).

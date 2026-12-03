@@ -1,6 +1,6 @@
 # NavTrace Engine Architecture
 
-Status: Phase 4. Core navigation engine (Phase 1), reliability hardening (Phase 2), branch restoration with a read-only query/graph API (Phase 3), deterministic replay with verified historical inspection (Phase 4, see [REPLAY.md](REPLAY.md)), and self-healing recovery (Phase 5, see [RECOVERY.md](RECOVERY.md)). No frontend, persistence or what-if navigation yet.
+Status: Phase 4. Core navigation engine (Phase 1), reliability hardening (Phase 2), branch restoration with a read-only query/graph API (Phase 3), deterministic replay with verified historical inspection (Phase 4, see [REPLAY.md](REPLAY.md)), self-healing recovery (Phase 5, see [RECOVERY.md](RECOVERY.md)), and what-if session forking and comparison (Phase 6, see [WHAT_IF.md](WHAT_IF.md)). No frontend or persistence yet.
 
 ## Overview
 
@@ -24,6 +24,7 @@ command (unknown) ──► NavigationEngine.dispatch ──► applyCommand ─
 | `engine/queries.ts` | Read-only query API: branches, active path, ancestry, navigation graph |
 | `engine/replay.ts` | Session capture, verified replay, historical states and graphs, checkpointed `ReplayTimeline`, prefix verification for recovery |
 | `engine/recovery.ts` | Diagnosis of sessions and current-state snapshots, complete and partial recovery, verified session resumption |
+| `engine/whatIf.ts` | Verified session forking, alternative sessions, fork lineage and provenance, lineage-aware session comparison |
 | `engine/eventLog.ts` | Append-only audit log, JSON-safe command copies |
 | `engine/digest.ts` | Deterministic state checksum |
 | `types/*.ts` | State, history, command, event and graph types |
@@ -119,6 +120,8 @@ Every attempted command produces one frozen `NavigationEvent` (`types/events.ts`
 | `replay.test.ts` | Session capture (default and custom initial state), reconstruction at every position of a script using all nine commands, no-ops, rejections and malformed input, JSON round trip, historical graphs, invalid positions, every session-level and event-level failure code, live-engine isolation, checkpoint creation, selection, bounds, isolation and equivalence |
 | `recovery.test.ts` | Healthy diagnosis; complete recovery from eight state faults (including valid-but-wrong); custom initial states; resumption that keeps initial state, events, sequence, chain and counters; refusal of forged, copied, partial and unrecoverable results; partial recovery from event faults at the beginning, middle and end; envelope-only faults; strict replay staying strict; explicit approval; preservation of the damaged record; unrecoverable faults; frozen, deterministic results |
 | `recovery.property.test.ts` | Random state faults recovered exactly, with the resumed engine identical to an uninterrupted reference engine for random later commands (100 runs); random event and footer faults yielding exactly the expected verified prefix and an accepted continuation equal to the original log prefix (200 runs); fatal faults always unrecoverable (100 runs); generator sizing check |
+| `whatIf.test.ts` | Forking at 0, middle and latest positions from every source kind (including a custom initial state); all nine commands in an alternative; parent and sibling isolation; nested forks; invalid positions and options; unverifiable sources (FULL vs PREFIX); lineage validation and tampering; replay and recovery compatibility (reopen with VERIFIED, UNVERIFIED or mismatched provenance, including a forged but self-consistent lineage); comparison of parent and child, siblings with identical raw IDs, shared post-fork content prefixes, unrelated histories, siblings needing context, equal states with different lineage, two positions of one session; immutability |
+| `whatIf.property.test.ts` | Random parents, fork positions and alternative commands. The fork state equals the recorded state; the alternative runs like the independent reference model; the parent is unchanged; comparison is sound (every shared ID denotes identical content on both sides). Siblings stay isolated; nested forks have valid lineage and verifiable provenance (100 runs each) |
 | `replay.property.test.ts` | Replay versus independently recorded live states at random positions (with and without checkpoints, random intervals, JSON round trip, custom initial states); every single random modification is detected at exactly the modified event; every prefix before the modification still verifies |
 | `engine.property.test.ts` | fast-check properties (below) |
 
