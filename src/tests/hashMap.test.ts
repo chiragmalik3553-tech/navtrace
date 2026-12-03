@@ -150,7 +150,7 @@ describe('HashMap edge cases', () => {
       fc.record({ kind: fc.constant('delete' as const), key: fc.string({ maxLength: 4 }) }),
     )
     fc.assert(
-      fc.property(fc.array(op, { maxLength: 300 }), (ops) => {
+      fc.property(fc.array(op, { size: 'max', maxLength: 300 }), (ops) => {
         const map = createHashMap<number>()
         const model = new Map<string, number>()
         for (const o of ops) {

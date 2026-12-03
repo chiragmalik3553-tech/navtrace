@@ -67,6 +67,14 @@ The documented behaviours were preserved. Visiting the current URL is a no-op, c
 5. A strict command schema that rejects unknown extra properties.
 6. Bounded history length per tab, with eviction into the archive.
 
+## Phase 4 findings
+
+| Severity | Finding | Fix |
+|---|---|---|
+| Medium (test quality) | fast-check v4's default `size: 'small'` capped every generated command sequence at about 10 commands, regardless of `maxLength`. Property tests documented as "up to 200/300 commands" ran median-4 sequences, and the "1,000–2,000" test ran about 1,000. | All sequence generators set `size: 'max'` (median 91 and maximum 200 for `maxLength: 200`, seed 7). All properties still pass. The property files now take about 22 s. |
+| Low | `copyCommand` kept `-0`, which JSON cannot represent, so a live (not JSON round-tripped) session containing it would fail replay's canonical-form check. | `-0` is logged as `0`; regression test in `replay.test.ts`. |
+| Low (design) | Events could not be tied to their position in a session; a modified command was only detectable through its effects. | Events gained `commandDigest` and a chained `eventDigest` (see REPLAY.md). |
+
 ## Performance notes for Phase 7
 
 The verified per-command cost is O(S log S): pre-validation, cloning, candidate validation, two transition snapshots, a deep freeze and a digest sort, each O(S). These numbers are unchanged from Phase 1. Opportunities, none implemented:
@@ -77,3 +85,5 @@ The verified per-command cost is O(S log S): pre-validation, cloning, candidate 
 - **Incremental digest.** Keep per-tab and per-entry hashes, so a command rehashes only what changed and the full sort disappears.
 - **Log reads.** Expose `eventAt(i)`/`size` or a chunked frozen log, so reading the log is not O(L) per append.
 - **Single snapshot.** Build the pre-state snapshot once and reuse it for both expected-state derivation and comparison.
+- **Replay inherits the dispatch cost** (measured 0.37–1.57 ms per event for 500–2,000 events), so every optimization above speeds up replay equally. A checkpoint-aware verifier could also skip re-validating states it reached by verified replay *within the same timeline*, but only under the trusted-state rules above.
+- **Recovery costs two replays** (diagnosis, then rebuilding the resumed engine through `dispatch`; measured 3.1 s each at 2,000 events). A privileged rebuild from the verification pass's own events and states would halve this. It must not accept caller-supplied state or history, only the output of the same verification pass.

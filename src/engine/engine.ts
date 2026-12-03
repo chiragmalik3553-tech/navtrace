@@ -28,7 +28,7 @@ import type { NavigationEntry } from '../types/history'
 import { NEW_TAB_URL } from '../utils/constants'
 import { deepFreeze, formatEntryId, formatTabId, isBranchId, isTabId, normalizeUrl } from '../utils/helpers'
 import { discardBranchesOfTab, restoreBranch } from './branchManager'
-import { stateDigest } from './digest'
+import { checksum, computeEventDigest, stateDigest } from './digest'
 import { EventLog, copyCommand } from './eventLog'
 import { cloneHashMap, createHashMap, hashMapGet, hashMapHas, hashMapSet } from './hashMap'
 import { createEntry, discardHistory, goBack, goForward, visit } from './history'
@@ -322,7 +322,7 @@ export class InvalidStateError extends Error {
  * deep-copies it, validates the copy (the object actually kept) and freezes
  * the copy. The caller's object is never retained, mutated or frozen.
  */
-function adoptState(input: BrowserState): BrowserState {
+export function adoptState(input: BrowserState): BrowserState {
   const supplied = validateState(input)
   if (supplied.length > 0) throw new InvalidStateError(supplied)
   let copy: BrowserState
@@ -337,9 +337,59 @@ function adoptState(input: BrowserState): BrowserState {
   return deepFreeze(copy)
 }
 
+/** Position of a step within a session: what the engine knows before applying the command. */
+export interface StepContext {
+  /** Sequence number the new event will get (1-based). */
+  seq: number
+  /** stateDigest() of the state the command is applied to. */
+  stateDigest: string
+  /** eventDigest of the previous event, or the initial state digest for the first event. */
+  previousEventDigest: string
+}
+
+export interface StepResult {
+  state: BrowserState
+  stateDigest: string
+  /** The deep-frozen audit event for this step. */
+  event: NavigationEvent
+}
+
+/**
+ * One audited step: snapshots the input, applies it transactionally and
+ * builds the event. Pure and deterministic. It is the single implementation
+ * used both by `NavigationEngine.dispatch` and by replay, so a replayed event
+ * is produced by exactly the same code as the recorded one.
+ */
+export function recordStep(state: BrowserState, context: StepContext, input: unknown): StepResult {
+  const command = copyCommand(input)
+  const result = applyCommand(state, command)
+  const digestAfter = result.state === state ? context.stateDigest : stateDigest(result.state)
+  const content = {
+    seq: context.seq,
+    commandType: result.commandType,
+    command,
+    tabs: {
+      activeBefore: tabIdOrNull(state.activeTabId),
+      target: result.target,
+      activeAfter: tabIdOrNull(result.state.activeTabId),
+    },
+    outcome: result.outcome,
+    reason: result.reason,
+    validation: result.validation,
+    stateDigestBefore: context.stateDigest,
+    stateDigestAfter: digestAfter,
+    commandDigest: checksum(command),
+  }
+  const event: NavigationEvent = { ...content, eventDigest: computeEventDigest(content, context.previousEventDigest) }
+  return { state: result.state, stateDigest: digestAfter, event: deepFreeze(event) }
+}
+
 export class NavigationEngine {
+  readonly #initialState: BrowserState
+  readonly #initialStateDigest: string
   #state: BrowserState
   #digest: string
+  #lastEventDigest: string
   readonly #log = new EventLog()
 
   /**
@@ -348,14 +398,29 @@ export class NavigationEngine {
    * an InvalidStateError is thrown. There is deliberately no way to start an
    * engine from a corrupted state: `applyCommand` (a pure function) is the
    * entry point for exercising corrupted states.
+   *
+   * The starting state is kept as the session's initial snapshot (see
+   * `initialState`) before any command runs.
    */
   constructor(initialState?: BrowserState) {
-    this.#state = initialState === undefined ? deepFreeze(createInitialState()) : adoptState(initialState)
-    this.#digest = stateDigest(this.#state)
+    this.#initialState = initialState === undefined ? deepFreeze(createInitialState()) : adoptState(initialState)
+    this.#initialStateDigest = stateDigest(this.#initialState)
+    this.#state = this.#initialState
+    this.#digest = this.#initialStateDigest
+    this.#lastEventDigest = this.#initialStateDigest
   }
 
   get state(): BrowserState {
     return this.#state
+  }
+
+  /** The deep-frozen state the engine started from, before any command (event 0). */
+  get initialState(): BrowserState {
+    return this.#initialState
+  }
+
+  get initialStateDigest(): string {
+    return this.#initialStateDigest
   }
 
   /** Every attempted command in dispatch order. */
@@ -370,27 +435,15 @@ export class NavigationEngine {
    * outcome exactly.
    */
   dispatch(input: unknown): NavigationEvent {
-    const command = copyCommand(input)
-    const before = this.#state
-    const digestBefore = this.#digest
-    const result = applyCommand(before, command)
-    if (result.state !== before) {
-      this.#state = result.state
-      this.#digest = stateDigest(result.state)
-    }
-    return this.#log.append({
-      commandType: result.commandType,
-      command,
-      tabs: {
-        activeBefore: tabIdOrNull(before.activeTabId),
-        target: result.target,
-        activeAfter: tabIdOrNull(result.state.activeTabId),
-      },
-      outcome: result.outcome,
-      reason: result.reason,
-      validation: result.validation,
-      stateDigestBefore: digestBefore,
-      stateDigestAfter: this.#digest,
-    })
+    const step = recordStep(
+      this.#state,
+      { seq: this.#log.size + 1, stateDigest: this.#digest, previousEventDigest: this.#lastEventDigest },
+      input,
+    )
+    this.#state = step.state
+    this.#digest = step.stateDigest
+    this.#lastEventDigest = step.event.eventDigest
+    this.#log.append(step.event)
+    return step.event
   }
 }

@@ -1,6 +1,6 @@
 # NavTrace Engine Architecture
 
-Status: Phase 3. Core navigation engine (Phase 1), reliability hardening (Phase 2), and branch restoration with a read-only query/graph API (Phase 3). No frontend, persistence, replay, recovery or what-if navigation yet.
+Status: Phase 4. Core navigation engine (Phase 1), reliability hardening (Phase 2), branch restoration with a read-only query/graph API (Phase 3), deterministic replay with verified historical inspection (Phase 4, see [REPLAY.md](REPLAY.md)), and self-healing recovery (Phase 5, see [RECOVERY.md](RECOVERY.md)). No frontend, persistence or what-if navigation yet.
 
 ## Overview
 
@@ -22,12 +22,16 @@ command (unknown) ──► NavigationEngine.dispatch ──► applyCommand ─
 | `engine/history.ts` | VISIT, BACK and FORWARD on one tab's history |
 | `engine/branchManager.ts` | Archiving discarded forward history, branch restoration (`restoreBranch`), discarding a closed tab's branches |
 | `engine/queries.ts` | Read-only query API: branches, active path, ancestry, navigation graph |
+| `engine/replay.ts` | Session capture, verified replay, historical states and graphs, checkpointed `ReplayTimeline`, prefix verification for recovery |
+| `engine/recovery.ts` | Diagnosis of sessions and current-state snapshots, complete and partial recovery, verified session resumption |
 | `engine/eventLog.ts` | Append-only audit log, JSON-safe command copies |
 | `engine/digest.ts` | Deterministic state checksum |
 | `types/*.ts` | State, history, command, event and graph types |
 | `utils/helpers.ts`, `utils/constants.ts` | Identifier formatting/parsing, URL normalization, `deepFreeze`, limits |
 
-`engine/replay.ts`, `engine/recovery.ts`, `storage/sessionStore.ts`, `src/hooks` and `src/components` are empty placeholders for later phases.
+`storage/sessionStore.ts`, `src/hooks` and `src/components` are empty placeholders for later phases.
+
+`NavigationEngine.dispatch` is a thin wrapper around the pure `recordStep(state, { seq, stateDigest, previousEventDigest }, input)`. That function snapshots the input, runs `applyCommand` and builds the event. Replay calls the same function, so it can never diverge from live behaviour.
 
 ## Transaction pipeline
 
@@ -90,12 +94,14 @@ Every attempted command produces one frozen `NavigationEvent` (`types/events.ts`
   validation: { preState: 'valid', candidate: 'valid', violations: [] },
   stateDigestBefore: '3f1c…',               // 16 hex digits
   stateDigestAfter: '9a02…',
+  commandDigest: '51d0…',                   // checksum(command) (Phase 4)
+  eventDigest: '77c4…',                     // chained over this event and the previous eventDigest (Phase 4)
 }
 ```
 
 - `target` is the tab the command acted on: the active tab for VISIT/BACK/FORWARD, the new tab for OPEN_TAB, the closed tab for CLOSE_TAB, and the newly active tab for SWITCH/NEXT/PREVIOUS.
 - There are no timestamps or random IDs. Event identity is `seq`.
-- Replay design: start from the same initial state, dispatch each logged `command` in `seq` order, and compare each event's `stateDigestAfter`. Digests chain: each event's `stateDigestBefore` equals the previous event's `stateDigestAfter`. Replay itself is a later phase.
+- Replay (Phase 4, [REPLAY.md](REPLAY.md)): start from the session's recorded initial state, re-execute each logged `command` in `seq` order with `recordStep`, and compare every event field. Digests chain twice: each event's `stateDigestBefore` equals the previous `stateDigestAfter`, and each `eventDigest` covers the previous `eventDigest`. Event 1 chains from the initial state digest.
 - Logged commands are deep-copied to JSON-safe data. Non-JSON values (functions, `NaN`, class instances) become `null`, and `undefined` properties are dropped.
 
 ## Testing strategy
@@ -110,6 +116,10 @@ Every attempted command produces one frozen `NavigationEvent` (`types/events.ts`
 | `validator.test.ts` | Each structural invariant on hand-corrupted states (including a parent cycle hidden among archived branches); transition rules on structurally valid but wrong post-states, including wrong restorations |
 | `branching.test.ts` | RESTORE_BRANCH: simple, multi-entry, sibling switching, several branches from one fork, nested (archived fork), partial segment consumption, forward entries on the active path, repeated URLs, rejections, closed tabs, isolation of other tabs, deterministic logs |
 | `queries.test.ts` | Query API results, the navigation graph (statuses, depths, edges, repeated URLs), detached deep-frozen results |
+| `replay.test.ts` | Session capture (default and custom initial state), reconstruction at every position of a script using all nine commands, no-ops, rejections and malformed input, JSON round trip, historical graphs, invalid positions, every session-level and event-level failure code, live-engine isolation, checkpoint creation, selection, bounds, isolation and equivalence |
+| `recovery.test.ts` | Healthy diagnosis; complete recovery from eight state faults (including valid-but-wrong); custom initial states; resumption that keeps initial state, events, sequence, chain and counters; refusal of forged, copied, partial and unrecoverable results; partial recovery from event faults at the beginning, middle and end; envelope-only faults; strict replay staying strict; explicit approval; preservation of the damaged record; unrecoverable faults; frozen, deterministic results |
+| `recovery.property.test.ts` | Random state faults recovered exactly, with the resumed engine identical to an uninterrupted reference engine for random later commands (100 runs); random event and footer faults yielding exactly the expected verified prefix and an accepted continuation equal to the original log prefix (200 runs); fatal faults always unrecoverable (100 runs); generator sizing check |
+| `replay.property.test.ts` | Replay versus independently recorded live states at random positions (with and without checkpoints, random intervals, JSON round trip, custom initial states); every single random modification is detected at exactly the modified event; every prefix before the modification still verifies |
 | `engine.property.test.ts` | fast-check properties (below) |
 
 Property-based tests (fast-check, random seed per run; on failure fast-check prints the seed and the shrunk counterexample):
@@ -122,6 +132,8 @@ Property-based tests (fast-check, random seed per run; on failure fast-check pri
   - that non-applied commands keep the identical state object.
 
   The test runs three generators: a navigation-heavy mix (300 runs of up to 200 commands), a tab-churn mix that opens, closes and switches up to 40 tabs (200 runs of up to 300 commands), and long sequences (15 runs of 1,000–2,000 commands).
+
+  **Correction (Phase 4):** before Phase 4 these sequence generators used fast-check's default `size: 'small'`, which caps generated arrays at about 10 elements whatever `maxLength` says. Phases 1–3 therefore actually ran sequences of median 4 and maximum 10 commands, and the "long" test ran about its minimum of 1,000. All command-sequence generators (and the hash-map operation generator) now set `size: 'max'`. Measured with seed 7: median 91 and maximum 200 for `maxLength: 200`. All properties still pass at the larger sizes.
 - **Event integrity and replay readiness** (100 runs):
   - the log array and every event are deep-frozen;
   - `seq` is contiguous and digests chain;
@@ -176,6 +188,8 @@ Design decisions specific to restoration:
 - **Closing a tab deletes its entries and archived branches.** The event log still records them. Reopening closed tabs is out of scope.
 
 ## Known limitations
+
+- **Replay costs as much as live dispatch**, O(S log S) per event; see [REPLAY.md](REPLAY.md#complexity-measured) for measurements.
 
 - **Branch lookup is a linear scan** of the archive (O(B)). Branch IDs are ascending, so a binary search is possible later.
 - **The archive grows with every switch.** Restoration never deletes history, so each sibling switch moves the displaced suffix into a new branch. Branch count is bounded by the number of distinct tips, but IDs grow without bound over a session.

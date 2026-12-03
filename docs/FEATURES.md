@@ -10,7 +10,9 @@
 | Branch restoration (`RESTORE_BRANCH`), branch switching, read-only query and graph API | Phase 3 |
 | Transactional dispatcher with structural and transition validation | Phase 1, implemented |
 | Ordered, replay-ready event log with state digests | Phase 1, implemented |
-| Deterministic replay, session recovery, what-if navigation, IndexedDB persistence, frontend | Not started |
+| Deterministic replay, session records, verified historical states and graphs, checkpointed timeline ([REPLAY.md](REPLAY.md)) | Phase 4 |
+| Self-healing recovery: diagnosis, complete and partial recovery, verified resumption ([RECOVERY.md](RECOVERY.md)) | Phase 5 |
+| What-if navigation, IndexedDB persistence, frontend | Not started |
 
 ## Command semantics
 

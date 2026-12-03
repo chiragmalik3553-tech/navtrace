@@ -145,3 +145,25 @@ Measured (one development machine, Node 26, single Vitest run, deterministic 60%
 | 8,000 | 5,201 | 57.8 s | 7.2 ms |
 
 Per-command time grows roughly linearly with state size, as the analysis predicts.
+
+### Replay (Phase 4)
+
+| Operation | Time |
+|---|---|
+| Replay or verify one event | Same as dispatching it, O(S log S), plus O(event size) canonical comparisons |
+| Replay to position p from a checkpoint at c | O((p − c) · S log S) |
+| Full replay of N events | O(N · S log S); S grows with N, so O(N² log N) worst case |
+| Reading a session record | O(session size): JSON checks and copy, initial-state validation |
+| Checkpoint storage | O(min(N / interval, max) · S) memory; no extra time, because checkpoint states are the replayed states themselves |
+
+Measurements are in [REPLAY.md](REPLAY.md#complexity-measured).
+
+### Recovery (Phase 5)
+
+| Operation | Time |
+|---|---|
+| `diagnoseSession` | One verification pass, O(N · S log S); a failure at event k costs O(k · S log S) |
+| Snapshot assessment | O(S): structural validation plus field-by-field comparison |
+| `resumeRecovered`, `acceptPartialRecovery` | Rebuild through `dispatch`: O(k · S log S) for k verified events |
+
+Measurements are in [RECOVERY.md](RECOVERY.md#complexity-measured).

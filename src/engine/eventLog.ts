@@ -5,13 +5,12 @@
 import type { NavigationEvent } from '../types/events'
 import { deepFreeze } from '../utils/helpers'
 
-export type EventDraft = Omit<NavigationEvent, 'seq'>
-
 const MAX_COPY_DEPTH = 16
 
 function copyValue(value: unknown, depth: number): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  // -0 becomes 0: JSON cannot represent -0, and the logged form must survive a JSON round trip unchanged.
+  if (typeof value === 'number') return Number.isFinite(value) ? (Object.is(value, -0) ? 0 : value) : null
   if (depth >= MAX_COPY_DEPTH) return null
   if (Array.isArray(value)) return Array.from(value, (item) => copyValue(item, depth + 1))
   if (typeof value === 'object') {
@@ -64,10 +63,12 @@ export class EventLog {
     return this.#events.length
   }
 
-  append(draft: EventDraft): NavigationEvent {
-    const event: NavigationEvent = { seq: this.#events.length + 1, ...draft }
+  /** Appends a frozen event whose sequence number must be the next one. */
+  append(event: NavigationEvent): void {
+    if (event.seq !== this.#events.length + 1) {
+      throw new Error(`event seq ${event.seq} does not follow ${this.#events.length}`)
+    }
     this.#events.push(deepFreeze(event))
     this.#view = null
-    return event
   }
 }

@@ -95,4 +95,8 @@ export interface NavigationEvent {
   /** Deterministic checksum of the logical state before and after the command. */
   stateDigestBefore: string
   stateDigestAfter: string
+  /** Checksum of `command`, so a modified command payload can be identified on replay. */
+  commandDigest: string
+  /** Chained checksum over all other fields and the previous event's digest (see digest.ts). */
+  eventDigest: string
 }
