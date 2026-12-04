@@ -37,15 +37,21 @@ Build a self-validating browser navigation engine with independent tab histories
 - Preserve deterministic behavior for future event replay. Do not call `Date.now()`, `Math.random()` or similar in engine logic; inject clocks and ID generators.
 - Work only within the current repository.
 
-## Strict frontend restriction
+## Frontend scope (Phase 9A landing page, Phase 9B workspace)
 
-Frontend development is prohibited until the project owner explicitly approves it.
+The project owner has approved two frontend designs, and both are integrated:
 
-Do not modify `App.tsx`, `App.css`, `index.css`, `main.tsx` or other frontend files (`src/components`, `src/hooks`, `index.html`, `public`).
+- **Landing page (Phase 9A), design-frozen.** `src/features/landing/` is the approved cinematic landing page, copied from its handoff. No visual, motion, copy, palette, typography or layout changes are allowed; only integration, correctness, compatibility or accessibility fixes, each reported. A content-hash test (`src/tests/landing.test.tsx`) enforces this. It stays independent of `src/engine` and `src/storage`.
+- **Application workspace (Phase 9B), authorized.** `src/features/workspace/` is the approved dashboard handoff, connected to the real engine through `engine-bridge/EngineAdapter.ts`. Preserve its approved design (Ember & Cobalt palette, Geist typography, layouts, graph styling, interactions). Integration, correctness and engine-wiring changes are allowed and must be reported; redesigns are not.
+- App shell: `index.html`, `src/main.tsx`, `src/App.tsx` and the dependency-free router in `src/app/` (`/` landing, `/app` workspace, anything else a minimal not-found page).
 
-Do not create visual components, layouts, animations, themes, dashboards or design systems.
+Rules for the workspace:
 
-Do not install additional frontend frameworks or styling libraries.
+- Every navigation action goes through the real engine dispatcher; every displayed metric, graph, validation, recovery and comparison result comes from the engine, replay, recovery, what-if or storage APIs. No mock adapters, simulated results or hard-coded success states in production code.
+- One authoritative engine per open session. Historical inspection, forks, comparisons and recovery scenarios never mutate the live engine.
+- The engine must not be modified for the UI. A genuine engine bug needs a reproduction, a regression test and a separately reported minimal fix.
+
+Still prohibited without separate owner approval: changes to either approved design, new visual themes or design systems, and additional frontend frameworks, animation libraries (GSAP, Lenis, React Three Fiber, …) or styling libraries.
 
 ## Git and security rules
 

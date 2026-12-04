@@ -16,7 +16,7 @@
 import { type DBSchema, type IDBPDatabase, type IDBPTransaction, wrap } from 'idb'
 import { NavigationEngine } from '../engine/engine'
 import { RecoveryError, acceptPartialRecovery, diagnoseSession, resumeRecovered } from '../engine/recovery'
-import { captureSession, verifySession } from '../engine/replay'
+import { ReplayTimeline, captureSession } from '../engine/replay'
 import { AlternativeSession, openAlternativeSession, verifyForkProvenance } from '../engine/whatIf'
 import type { PartialRecoveryApproval } from '../types/recovery'
 import type {
@@ -451,8 +451,10 @@ export class SessionStore {
     if (parent === undefined) return { provenance: 'PARENT_UNAVAILABLE', provenanceReason: `parent record ${record.parentRecordId} no longer exists; lineage is internally valid but unverified` }
     const checked = checkStoredRecord(parent, this.#limits)
     if (!checked.ok) return { provenance: 'PARENT_UNVERIFIABLE', provenanceReason: `parent record is damaged: ${checked.problems[0] ?? ''}` }
-    if (!verifySession(checked.record.session).ok) return { provenance: 'PARENT_UNVERIFIABLE', provenanceReason: 'the parent session does not verify' }
-    const result = verifyForkProvenance(alternative, checked.record.session)
+    // One verified timeline serves both the full parent verification and the fork-position lookup.
+    const timeline = new ReplayTimeline(checked.record.session)
+    if (!timeline.verify().ok) return { provenance: 'PARENT_UNVERIFIABLE', provenanceReason: 'the parent session does not verify' }
+    const result = verifyForkProvenance(alternative, timeline)
     return result.verified ? { provenance: 'VERIFIED', provenanceReason: result.reason } : { provenance: 'MISMATCH', provenanceReason: result.reason }
   }
 

@@ -1,0 +1,31 @@
+.ntw .ntw-insp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; padding: 0 20px 20px; align-items: start; }
+.ntw .ntw-insp-wide { grid-column: span 2; }
+.ntw .ntw-insp-full { grid-column: 1 / -1; }
+.ntw .ntw-insp-label { display: block; font: 500 10px/1 var(--ntw-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ntw-text-3); margin-bottom: 6px; }
+.ntw .ntw-insp-stacks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ntw .ntw-insp-stacks > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ntw .ntw-insp-stacks .ntw-echip { max-width: 100%; }
+.ntw .ntw-insp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ntw .ntw-insp-table th { text-align: left; font-weight: 500; font-size: 10.5px; color: var(--ntw-text-3); padding: 0 6px 6px; font-family: var(--ntw-mono); text-transform: uppercase; letter-spacing: .06em; }
+.ntw .ntw-insp-table td { padding: 6px; border-top: 1px solid #17171E; }
+.ntw .ntw-insp-table tr.is-on td { background: rgba(66,107,255,.07); }
+.ntw .ntw-insp-active { margin-left: 6px; font-size: 9.5px; color: var(--ntw-blue); }
+.ntw .ntw-insp-table.is-complexity td:first-child { color: var(--ntw-text); width: 34%; }
+.ntw .ntw-insp-o { color: #A9BEFF; white-space: nowrap; }
+.ntw .ntw-insp-note { margin-top: 10px; font-size: 11.5px; line-height: 1.5; }
+.ntw .ntw-insp-lookup { margin-top: 12px; }
+.ntw .ntw-insp-hit { margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: var(--ntw-success-a); border: 1px solid rgba(61,179,137,.3); color: #9FE3C8; font-size: 11.5px; overflow-wrap: anywhere; }
+.ntw .ntw-insp-hit.is-miss { background: #14141A; border-color: var(--ntw-border); color: var(--ntw-text-2); }
+.ntw .ntw-insp-chain { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ntw .ntw-insp-chain-item { display: inline-flex; align-items: center; gap: 4px; }
+.ntw .ntw-insp-chain .ntw-echip { max-width: 150px; }
+.ntw .ntw-insp-counters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ntw .ntw-insp-counters > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; background: #0C0C11; border: 1px solid var(--ntw-border-soft); }
+.ntw .ntw-insp-counters span { font-size: 11px; color: var(--ntw-text-3); }
+.ntw .ntw-insp-counters b { font-size: 17px; font-weight: 500; }
+.ntw .ntw-insp-digest { display: inline-flex; align-items: center; gap: 4px; }
+.ntw .ntw-insp-checks { display: flex; flex-direction: column; gap: 6px; }
+.ntw .ntw-insp-checks li { display: grid; grid-template-columns: 62px minmax(0, 1fr); column-gap: 8px; font-size: 12px; }
+.ntw .ntw-insp-checks li .mono.dim { grid-column: 2; font-size: 10.5px; }
+.ntw .ntw-insp-raw { margin: 0; max-height: 420px; overflow: auto; padding: 12px; border-radius: 8px; background: #08080B; border: 1px solid var(--ntw-border-soft); font-size: 11px; color: var(--ntw-text-2); }
+@media (max-width: 1100px) { .ntw .ntw-insp-wide { grid-column: auto; } }

@@ -24,6 +24,8 @@ Separate chaining with string keys and 32-bit FNV-1a hashing. It starts with 8 b
 
 It is used for O(1) average lookup of tabs by ID and of entries by ID.
 
+**Copy-on-write buckets (Phase 7B).** A map may share frozen bucket arrays and frozen bucket entries with the immutable map it was derived from. `hashMapSet` and `hashMapDelete` never write into a frozen bucket: they first replace it with a private copy, O(bucket length). An existing key gets a new entry object rather than an in-place update. Maps without frozen buckets behave exactly as before. A resize rebuilds every bucket, so nothing is shared afterwards. The engine uses this for the entry map of each new state: only buckets a command touches are copied, and all others are shared with the previous (frozen) state.
+
 ## Back and Forward stacks (`engine/stack.ts`)
 
 Each tab has its own two arrays with the top at the end: `back.at(-1)` is where BACK goes and `forward.at(-1)` is where FORWARD goes. All engine access goes through `stackPush`, `stackPop`, `stackIsEmpty` and `stackDrain`. `stackDrain` empties a stack in pop order (nearest first).
@@ -108,24 +110,26 @@ Notation: T = open tabs, E = stored entries (live and archived), B = archived br
 
 ### Complete cost of one dispatched command
 
+Since Phase 7B; the original (pre-7B) costs are kept in brackets where they changed. S = state size, T = tabs, L = live history entries, Bk = entry-map buckets, B = branches, E = entries.
+
 | Step | Time |
 |---|---|
-| Pre-state structural validation | O(S) (hash-map verification and reference counting) |
+| Pre-state structural validation | O(1) for a trusted engine state (WeakSet lookup); O(S) for any other state [always O(S)] |
 | Command parsing | O(URL length) |
-| Clone candidate | O(S) |
+| Candidate | Trusted state: O(T + L + Bk + B) pointer and small-array copies, no entry or branch allocated; untrusted state: full O(S) copy [always O(S) full copy] |
 | Execute | Operation cost above (O(1) to O(F + H + B)) |
 | Candidate structural validation (applied only) | O(S) |
-| Transition validation (applied and no-op) | O(S): array snapshots of both states, then comparison (`indexOf` on tab order adds O(T)) |
-| Deep freeze (applied only) | O(S) |
-| State digest (applied only) | O(S log S) for sorting keys, plus O(size of serialized state) |
+| Transition validation (applied and no-op) | O(S): views of both states (records referenced, not copied [copied]), then comparison; shared records compare by identity in O(1) |
+| Deep freeze (applied only) | O(T + L + Bk + changed records): shared frozen parts are skipped [O(S)] |
+| State digest (applied only) | O(E log E) key sort plus one FNV pass over the O(S)-character canonical text, written directly for the known state shape [O(S log S) generic serialization and two FNV passes] |
 | Command snapshot (`copyCommand`) and log append | O(size of command) |
 | First read of `engine.log` after an append | O(L) to build the frozen snapshot (L = events logged) |
 
-Total per command: **O(S log S)**, dominated in practice by the O(S) passes. Constructing an engine from a supplied state costs O(S): it validates twice, clones once and freezes once.
+Total per command: **O(S log S)**, still dominated by O(S) passes: candidate validation, transition validation and the digest's text pass. Phase 7B reduced the constants (see [PERFORMANCE.md](PERFORMANCE.md)), not the asymptotic bound. Constructing an engine from a supplied state costs O(S): it validates twice, clones once and freezes once.
 
 These figures were re-checked line by line against the implementation in the Phase 2 audit (`docs/AUDIT.md`). They match. The only new costs are the command snapshot and the log snapshot added in Phase 2, both listed above. The O(S log S) per-command total is unchanged. Rejected commands stop early (after pre-validation, or after execution), but still cost at least O(S) for the pre-state validation.
 
-Space: one live state, plus one O(S) candidate during dispatch. Each committed state is a separate full copy; old states are only retained if a caller keeps references. The log grows by O(1 + command size) per command.
+Space: one live state, plus a candidate during dispatch. Since Phase 7B, consecutive states share unchanged entries, buckets and branches, so each additional retained state (for example a checkpoint) costs O(T + L + Bk + changed records) rather than a full O(S) copy. Old states are only retained if a caller keeps references. The log grows by O(1 + command size) per command.
 
 Over a session of n commands, S grows by at most O(1) per command, so total time is **O(n² log n)** worst case.
 
@@ -164,7 +168,7 @@ Measurements are in [REPLAY.md](REPLAY.md#complexity-measured).
 |---|---|
 | `diagnoseSession` | One verification pass, O(N · S log S); a failure at event k costs O(k · S log S) |
 | Snapshot assessment | O(S): structural validation plus field-by-field comparison |
-| `resumeRecovered`, `acceptPartialRecovery` | Rebuild through `dispatch`: O(k · S log S) for k verified events |
+| `resumeRecovered`, `acceptPartialRecovery` | First call per result: O(1), reusing the engine built during diagnosis (Phase 7B). Later calls: rebuild through `dispatch`, O(k · S log S) for k verified events |
 
 Measurements are in [RECOVERY.md](RECOVERY.md#complexity-measured).
 
@@ -183,7 +187,8 @@ Measurements are in [WHAT_IF.md](WHAT_IF.md#complexity-measured).
 | Operation | Time |
 |---|---|
 | `save` | One verification replay O(N · S log S), plus O(record) JSON copy and write |
-| `load`, `importRecords` | Two replays (diagnosis plus rebuild), plus O(record) read or parse and structural check |
+| `load`, `importRecords` | One replay per session (Phase 7B; previously two), plus O(record) read or parse and structural check. Loading an alternative also verifies its parent once |
+| `update` of a previously saved live engine | Replay of the new events only, plus O(events) record checks and copying |
 | `list`, `exists`, `rename`, `delete`, `exportRecords` | O(metadata) or O(record); no replay |
 
 Measurements are in [PERSISTENCE.md](PERSISTENCE.md#performance-measured-under-node-with-fake-indexeddb-not-browser-indexeddb).

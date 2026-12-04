@@ -24,19 +24,27 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-function fnv1a(text: string, basis: number): string {
-  let hash = basis
+const hex8 = (hash: number) => (hash >>> 0).toString(16).padStart(8, '0')
+
+/**
+ * The two 32-bit FNV-1a passes (offset bases 0x811c9dc5 and 0x01000193)
+ * over `text`, computed in one loop and concatenated. Identical to running
+ * the passes separately.
+ */
+export function checksumOfText(text: string): string {
+  let first = 0x811c9dc5
+  let second = 0x01000193
   for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
+    const code = text.charCodeAt(i)
+    first = Math.imul(first ^ code, 0x01000193)
+    second = Math.imul(second ^ code, 0x01000193)
   }
-  return (hash >>> 0).toString(16).padStart(8, '0')
+  return hex8(first) + hex8(second)
 }
 
 /** 16-hex-digit checksum of the canonical JSON form of plain data. */
 export function checksum(value: unknown): string {
-  const text = canonicalJson(value)
-  return fnv1a(text, 0x811c9dc5) + fnv1a(text, 0x01000193)
+  return checksumOfText(canonicalJson(value))
 }
 
 function sortedPairs(map: HashMap<unknown>): [string, unknown][] {

@@ -277,7 +277,13 @@ interface Snapshot {
   counters: IdCounters
 }
 
-/** Array-based copy of a structurally valid state. */
+/**
+ * Array-based view of a structurally valid state. Records (histories,
+ * entries, branches) are referenced read-only, not copied: deriveExpected
+ * only ever replaces, adds or removes records in its own copied containers
+ * (copySnapshot) and never modifies a record in place, and the comparisons
+ * only read.
+ */
 function snapshot(state: BrowserState): Snapshot {
   const tabs = indexBuckets(state.tabs)
   const order: TabId[] = []
@@ -288,29 +294,27 @@ function snapshot(state: BrowserState): Snapshot {
     id = node.nextId
   }
   const histories = new Map<TabId, TabHistory>()
-  for (const id of order) {
-    const { history } = tabs.get(id)!
-    histories.set(id, { back: [...history.back], current: history.current, forward: [...history.forward] })
-  }
+  for (const id of order) histories.set(id, tabs.get(id)!.history)
   return {
     order,
     active: state.activeTabId,
     histories,
-    entries: new Map([...indexBuckets(state.entries)].map(([k, e]) => [k, { ...e }])),
-    archive: state.archive.map((b) => ({ ...b, entryIds: [...b.entryIds] })),
+    entries: indexBuckets(state.entries),
+    archive: [...state.archive],
     counters: { ...state.counters },
   }
 }
 
 const entryId = (n: number): EntryId => `entry-${n}`
 
+/** Copies the containers deriveExpected modifies; records stay shared and are never modified. */
 function copySnapshot(s: Snapshot): Snapshot {
   return {
     order: [...s.order],
     active: s.active,
-    histories: new Map([...s.histories].map(([id, h]) => [id, { back: [...h.back], current: h.current, forward: [...h.forward] }])),
-    entries: new Map([...s.entries].map(([k, e]) => [k, { ...e }])),
-    archive: s.archive.map((b) => ({ ...b, entryIds: [...b.entryIds] })),
+    histories: new Map(s.histories),
+    entries: new Map(s.entries),
+    archive: [...s.archive],
     counters: { ...s.counters },
   }
 }

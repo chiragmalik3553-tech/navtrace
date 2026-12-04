@@ -14,7 +14,9 @@
 | Self-healing recovery: diagnosis, complete and partial recovery, verified resumption ([RECOVERY.md](RECOVERY.md)) | Phase 5 |
 | What-if navigation: verified session forking, alternative sessions, lineage, session comparison ([WHAT_IF.md](WHAT_IF.md)). This is distinct from per-tab branch restoration | Phase 6 |
 | Local IndexedDB persistence, revision-safe updates, verified loading, recovery saving, JSON export/import ([PERSISTENCE.md](PERSISTENCE.md)) | Phase 7A |
-| Performance optimization (7B), frontend | Not started |
+| Engine performance optimization: trusted-state validation skipping, structural sharing, single-pass recovery and loading, incremental engine timelines, denser default checkpoints ([PERFORMANCE.md](PERFORMANCE.md)). No command semantics or formats changed | Phase 7B |
+| Approved landing page at `/` with code-split routing ([LANDING.md](LANDING.md)) | Phase 9A |
+| Approved application workspace at `/app`, connected to the real engine and IndexedDB: browser simulator, branching history, time machine, recovery lab, what-if navigation, saved sessions, inspector, event log, guided demo ([WORKSPACE.md](WORKSPACE.md)) | Phase 9B |
 
 ## Command semantics
 

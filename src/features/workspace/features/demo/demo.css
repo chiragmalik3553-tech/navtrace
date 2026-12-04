@@ -1,0 +1,13 @@
+.ntw .ntw-demo { position: fixed; right: 18px; bottom: 50px; z-index: 70; width: 360px; border-radius: 12px; border: 1px solid #2D2D37; background: #111117; box-shadow: var(--ntw-shadow-pop), 0 0 60px rgba(255,101,55,.06); animation: ntw-fade-up 220ms var(--ntw-ease); transition: bottom var(--ntw-med) var(--ntw-ease); }
+.ntw .ntw-demo.is-raised { bottom: 220px; }
+.ntw .ntw-demo-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; font-size: 12.5px; font-weight: 500; color: #FFC1AE; }
+.ntw .ntw-demo-head .mono { margin-left: auto; font-size: 11px; font-weight: 400; }
+.ntw .ntw-demo-progress { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; padding: 0 14px; }
+.ntw .ntw-demo-progress span { height: 3px; border-radius: 2px; background: #24242D; transition: background var(--ntw-med); }
+.ntw .ntw-demo-progress span.is-done { background: rgba(255,101,55,.55); }
+.ntw .ntw-demo-progress span.is-on { background: var(--ntw-ember); box-shadow: 0 0 8px rgba(255,101,55,.6); }
+.ntw .ntw-demo-body { padding: 14px 14px 4px; animation: ntw-fade 200ms ease; }
+.ntw .ntw-demo-body h3 { font-size: 14px; font-weight: 500; }
+.ntw .ntw-demo-body p { margin-top: 6px; font-size: 12.5px; line-height: 1.55; color: var(--ntw-text-2); text-wrap: pretty; }
+.ntw .ntw-demo-ran { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 11.5px; color: #7FDDB9; }
+.ntw .ntw-demo-foot { display: flex; justify-content: space-between; padding: 12px 14px 14px; }

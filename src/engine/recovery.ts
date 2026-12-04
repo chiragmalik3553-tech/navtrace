@@ -7,11 +7,16 @@
  * current-state snapshot, which is then compared field by field with the
  * verified state. Nothing here repairs a record or a snapshot in place.
  *
- * Resumption rebuilds a live engine through the public engine API only:
- * `new NavigationEngine(verifiedInitialState)` followed by `dispatch` of
- * each verified command. That reproduces the identical log, sequence
- * numbers, digest chain, counters and state, without any privileged path
- * into the engine. Only results produced by `diagnoseSession` (tracked in a
+ * Resumption uses the public engine API only. Diagnosis verifies the
+ * session by dispatching each recorded command into a fresh engine
+ * (`new NavigationEngine(verifiedInitialState)` + `dispatchIf`, committing
+ * a step only when the produced event matches the recorded one), so the
+ * engine it ends with stands exactly at the verified prefix with the
+ * identical log, sequence numbers, digest chain, counters and state. The
+ * first resumption of a result hands out that engine (no second replay);
+ * any later resumption of the same result rebuilds an independent engine by
+ * dispatching the verified commands again. No engine is ever handed out
+ * twice. Only results produced by `diagnoseSession` (tracked in a
  * module-private WeakMap) can be resumed: copies, edits and hand-made
  * objects are refused, and there is no "verified" flag to set.
  */
@@ -36,7 +41,7 @@ import { deepFreeze } from '../utils/helpers'
 import { canonicalJson } from './digest'
 import { NavigationEngine } from './engine'
 import type { HashMap } from './hashMap'
-import { isJsonData, verifySessionPrefix } from './replay'
+import { isJsonData, verifySessionIntoEngine } from './replay'
 import { validateState } from './validator'
 
 export type RecoveryErrorCode =
@@ -147,6 +152,8 @@ function assessSnapshot(supplied: boolean, snapshot: unknown, verified: BrowserS
 interface VerifiedSource {
   initialState: BrowserState
   events: readonly NavigationEvent[]
+  /** The engine built while verifying, positioned at the verified prefix; handed out at most once. */
+  engine: NavigationEngine | null
 }
 
 /** Every result diagnoseSession returned; null source for UNRECOVERABLE results. */
@@ -214,7 +221,7 @@ function finish(
  */
 export function diagnoseSession(session: unknown, options: { currentState?: unknown } = {}): RecoveryResult {
   const supplied = Object.hasOwn(options, 'currentState')
-  const verification = verifySessionPrefix(session)
+  const { result: verification, engine: verifiedEngine } = verifySessionIntoEngine(session)
   const events = rawEvents(session)
 
   if (!verification.ok) {
@@ -241,7 +248,7 @@ export function diagnoseSession(session: unknown, options: { currentState?: unkn
 
   const prefix = verification.prefix
   const k = prefix.verifiedPosition
-  const source: VerifiedSource = { initialState: prefix.initialState, events: prefix.verifiedEvents }
+  const source: VerifiedSource = { initialState: prefix.initialState, events: prefix.verifiedEvents, engine: verifiedEngine }
   const sessionAssessment: SessionAssessment = {
     eventsPresent: prefix.eventsPresent,
     verifiedEvents: k,
@@ -341,8 +348,18 @@ export function diagnoseSession(session: unknown, options: { currentState?: unkn
 // Resumption
 // ---------------------------------------------------------------------------
 
-/** Rebuilds a live engine through the public API and checks every event against the verified one. */
+/**
+ * A live engine at the verified prefix: the engine built during diagnosis
+ * the first time (it is then released, so it is never shared), otherwise an
+ * independent engine rebuilt through the public API, with every event
+ * checked against the verified one.
+ */
 function rebuild(source: VerifiedSource): NavigationEngine {
+  const verified = source.engine
+  if (verified) {
+    source.engine = null
+    if (verified.log.length === source.events.length) return verified
+  }
   const engine = new NavigationEngine(source.initialState)
   for (const expected of source.events) {
     const produced = engine.dispatch(expected.command)
@@ -366,7 +383,8 @@ function sourceOf(result: RecoveryResult): VerifiedSource {
  * A live engine for a HEALTHY or FULLY_RECOVERED result. It keeps the
  * original initial state and digest, every recorded event with its seq and
  * digest chain, the counters and the verified state; the next command gets
- * seq eventCount + 1. Costs one more replay of the session.
+ * seq eventCount + 1. The first resumption of a result reuses the engine
+ * built during diagnosis; later ones rebuild by replaying again.
  */
 export function resumeRecovered(result: RecoveryResult): NavigationEngine {
   const source = sourceOf(result)

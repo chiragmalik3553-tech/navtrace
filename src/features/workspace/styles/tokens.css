@@ -1,0 +1,88 @@
+/*
+ * NavTrace Workspace — design tokens + scoped base.
+ * Everything lives under .ntw so nothing leaks into the landing page (which uses .nt-*).
+ */
+.ntw {
+  /* Surfaces */
+  --ntw-bg: #050507;
+  --ntw-sidebar: #0B0B10;
+  --ntw-panel: #101015;
+  --ntw-elev: #181820;
+  --ntw-hover: #1C1C25;
+  --ntw-border: #282831;
+  --ntw-border-soft: #1D1D25;
+  /* Text */
+  --ntw-text: #F5F5F7;
+  --ntw-text-2: #91919D;
+  --ntw-text-3: #64646F;
+  /* Brand accents (from the landing page) */
+  --ntw-cobalt: #426BFF;
+  --ntw-blue: #7296FF;
+  --ntw-ember: #FF6537;
+  --ntw-violet: #8960D8;
+  --ntw-violet-2: #AE91F0;
+  /* Semantic */
+  --ntw-success: #3DB389;
+  --ntw-warning: #E3A23B;
+  --ntw-danger: #E5534B;
+  /* Tints */
+  --ntw-cobalt-a: rgba(66, 107, 255, 0.14);
+  --ntw-ember-a: rgba(255, 101, 55, 0.13);
+  --ntw-violet-a: rgba(137, 96, 216, 0.16);
+  --ntw-success-a: rgba(61, 179, 137, 0.13);
+  --ntw-warning-a: rgba(227, 162, 59, 0.13);
+  --ntw-danger-a: rgba(229, 83, 75, 0.13);
+  /* Type */
+  --ntw-sans: 'Geist', 'Geist Sans', system-ui, sans-serif;
+  --ntw-mono: 'Geist Mono', ui-monospace, monospace;
+  /* Shape + motion */
+  --ntw-r-sm: 6px;
+  --ntw-r: 8px;
+  --ntw-r-lg: 10px;
+  --ntw-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --ntw-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ntw-fast: 150ms;
+  --ntw-med: 220ms;
+
+  font-family: var(--ntw-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ntw-text);
+  background: var(--ntw-bg);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'ss01', 'cv11';
+}
+
+.ntw *, .ntw *::before, .ntw *::after { box-sizing: border-box; }
+.ntw :where(h1, h2, h3, h4, p, ol, ul, figure) { margin: 0; }
+.ntw :where(ul, ol) { padding: 0; list-style: none; }
+.ntw :where(button, input, select, textarea) { font: inherit; color: inherit; }
+.ntw :where(button) { cursor: pointer; }
+.ntw :where(a) { color: var(--ntw-blue); text-decoration: none; }
+.ntw :where(a:hover) { color: var(--ntw-text); }
+.ntw ::selection { background: var(--ntw-cobalt); color: #fff; }
+.ntw :focus-visible { outline: 2px solid var(--ntw-blue); outline-offset: 2px; border-radius: 4px; }
+.ntw .mono { font-family: var(--ntw-mono); font-feature-settings: normal; }
+.ntw .tnum { font-variant-numeric: tabular-nums; }
+.ntw .muted { color: var(--ntw-text-2); }
+.ntw .dim { color: var(--ntw-text-3); }
+.ntw .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.ntw ::-webkit-scrollbar { width: 10px; height: 10px; }
+.ntw ::-webkit-scrollbar-thumb { background: #24242D; border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+.ntw ::-webkit-scrollbar-thumb:hover { background-color: #33333E; }
+.ntw ::-webkit-scrollbar-track { background: transparent; }
+
+@keyframes ntw-fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ntw-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ntw-spin { to { transform: rotate(360deg); } }
+@keyframes ntw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+.ntw[data-motion='reduce'] *, .ntw[data-motion='reduce'] *::before, .ntw[data-motion='reduce'] *::after {
+  animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ntw[data-motion='system'] *, .ntw[data-motion='system'] *::before, .ntw[data-motion='system'] *::after {
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+  }
+}

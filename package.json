@@ -12,19 +12,22 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:property": "vitest run .property.test",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "bench": "node --expose-gc benchmarks/run.mjs"
   },
   "dependencies": {
     "@xyflow/react": "^13.0.3",
     "idb": "^8.0.4",
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "three": "0.149.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "0.149.0",
     "@vitejs/devtools": "^0.8.3",
     "@vitejs/devtools-rolldown": "^0.8.3",
     "@vitejs/devtools-vite": "^0.8.3",
