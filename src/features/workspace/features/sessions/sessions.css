@@ -1,0 +1,29 @@
+.ntw .ntw-sess-body { display: flex; flex-direction: column; gap: 12px; padding: 0 20px 20px; }
+.ntw .ntw-sess-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ntw .ntw-sess-search { width: 260px; }
+.ntw .ntw-sess-toolbar .ntw-proto { margin-left: auto; }
+.ntw .ntw-proto .ntw-select { height: 26px; font-size: 12px; }
+.ntw .ntw-sess-table { border: 1px solid var(--ntw-border-soft); border-radius: var(--ntw-r-lg); background: var(--ntw-panel); overflow: hidden; }
+.ntw .ntw-sess-row { display: grid; grid-template-columns: minmax(200px, 1.4fr) minmax(170px, 1.2fr) 70px 140px 150px 230px; align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; border-bottom: 1px solid #17171E; font-size: 12.5px; transition: background var(--ntw-fast); }
+.ntw .ntw-sess-row:last-child { border-bottom: 0; }
+.ntw .ntw-sess-row:not(.is-head):hover { background: #121218; }
+.ntw .ntw-sess-row.is-head { min-height: 34px; font-size: 11px; font-weight: 500; color: var(--ntw-text-3); background: #0E0E13; }
+.ntw .ntw-sess-row.is-open { background: linear-gradient(90deg, rgba(66,107,255,.06), transparent 40%); }
+.ntw .ntw-sess-row > span { min-width: 0; }
+.ntw .ntw-sess-name { display: flex; align-items: center; gap: 8px; }
+.ntw .ntw-sess-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntw .ntw-sess-name .ntw-textfield { width: 100%; }
+.ntw .ntw-sess-type { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ntw .ntw-sess-type .mono { font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ntw .ntw-sess-rev { display: flex; flex-direction: column; font-size: 11.5px; }
+.ntw .ntw-sess-rev .is-dirty { color: #D9B776; }
+.ntw .ntw-sess-rev .is-saved { color: var(--ntw-text-3); }
+.ntw .ntw-sess-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.ntw .ntw-sess-actions .ntw-btn { margin-right: 6px; }
+.ntw .ta-r { text-align: right; }
+.ntw .ntw-sess-row.is-skeleton i { display: block; height: 8px; max-width: 100%; border-radius: 4px; background: linear-gradient(90deg, #17171E, #1F1F28, #17171E); background-size: 200% 100%; animation: ntw-shimmer 1.2s linear infinite; }
+@keyframes ntw-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (max-width: 1180px) {
+  .ntw .ntw-sess-table { overflow-x: auto; }
+  .ntw .ntw-sess-row { min-width: 1000px; }
+}

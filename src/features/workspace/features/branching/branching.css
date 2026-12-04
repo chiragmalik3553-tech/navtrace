@@ -1,0 +1,28 @@
+.ntw .ntw-branching { display: flex; flex-direction: column; height: 100%; min-height: 560px; }
+.ntw .ntw-explain { position: relative; display: flex; align-items: center; gap: 22px; margin: 0 20px 12px; padding: 12px 44px 12px 16px; border-radius: var(--ntw-r-lg); border: 1px solid var(--ntw-border-soft); background: linear-gradient(90deg, rgba(66,107,255,.06), transparent 50%), var(--ntw-panel); }
+.ntw .ntw-explain > .ntw-iconbtn { position: absolute; top: 8px; right: 8px; }
+.ntw .ntw-explain p { color: var(--ntw-text-2); font-size: 12.5px; line-height: 1.55; max-width: 76ch; text-wrap: pretty; }
+.ntw .ntw-explain p b { color: var(--ntw-text); font-weight: 500; }
+.ntw .ntw-explain-diagram { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.ntw .ntw-explain-row { display: flex; align-items: center; }
+.ntw .ntw-explain-edge { width: 18px; height: 0; border-top: 2px solid var(--ntw-cobalt); }
+.ntw .ntw-explain-branch { display: flex; align-items: center; gap: 6px; padding-left: 50px; }
+.ntw .ntw-explain-elbow { width: 16px; height: 18px; margin-top: -18px; border-left: 2px dashed var(--ntw-ember); border-bottom: 2px dashed var(--ntw-ember); border-bottom-left-radius: 6px; }
+.ntw .ntw-explain-note { font-size: 10.5px; color: #FF9A78; }
+.ntw .ntw-explain .ntw-echip { height: 24px; }
+.ntw .ntw-echip.is-current-chip { border-color: var(--ntw-cobalt); box-shadow: 0 0 0 3px rgba(66,107,255,.16); }
+
+.ntw .ntw-branching-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; padding: 0 20px 16px; }
+.ntw .ntw-branching-canvas { padding: 0; position: relative; min-height: 380px; }
+.ntw .ntw-branching-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; }
+.ntw .ntw-hint { font-size: 12.5px; }
+.ntw .ntw-branch-list { display: flex; flex-direction: column; gap: 8px; }
+.ntw .ntw-branch { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px; border-radius: 9px; border: 1px dashed rgba(255,101,55,.3); background: rgba(255,101,55,.03); transition: all var(--ntw-fast); }
+.ntw .ntw-branch.is-on { border-color: rgba(255,101,55,.7); background: rgba(255,101,55,.07); }
+.ntw .ntw-branch-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: 0; background: transparent; padding: 0; text-align: left; width: 100%; }
+.ntw .ntw-branch-id { font-size: 12.5px; color: #FF9A78; }
+.ntw .ntw-branch-meta { font-size: 11.5px; color: var(--ntw-text-2); }
+.ntw .ntw-branch-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ntw .ntw-branch-chips .ntw-echip { max-width: 140px; height: 24px; }
+.ntw .ntw-branch-foot { font-size: 11.5px; line-height: 1.5; margin-top: 2px; }
+@media (max-width: 1100px) { .ntw .ntw-branching { height: auto; } .ntw .ntw-branching-grid { flex: none; grid-template-columns: minmax(0, 1fr); } .ntw .ntw-branching-canvas { height: 420px; flex: none; } .ntw .ntw-branching-side { overflow: visible; } .ntw .ntw-explain { flex-direction: column; align-items: flex-start; } }

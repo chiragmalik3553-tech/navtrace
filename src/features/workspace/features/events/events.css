@@ -1,0 +1,42 @@
+.ntw .ntw-evtable { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; }
+.ntw .ntw-evtable th { position: sticky; top: 0; z-index: 1; text-align: left; font-weight: 500; font-size: 11px; color: var(--ntw-text-3); background: var(--ntw-panel); padding: 7px 10px; border-bottom: 1px solid var(--ntw-border-soft); white-space: nowrap; }
+.ntw .ntw-evtable td { padding: 6px 10px; border-bottom: 1px solid #16161D; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.ntw .ntw-evtable tbody tr { cursor: pointer; transition: background var(--ntw-fast); }
+.ntw .ntw-evtable tbody tr:hover { background: #14141B; }
+.ntw .ntw-evtable tr.is-hl { background: rgba(137,96,216,.1); box-shadow: inset 2px 0 0 var(--ntw-violet); }
+.ntw .ntw-evtable tr.is-rejected td.c-why { color: #FFA7A1; }
+.ntw .ntw-evtable tr.is-no_op td.c-why { color: var(--ntw-text-2); }
+.ntw .ntw-evtable .c-seq { width: 64px; color: var(--ntw-text-3); }
+.ntw .ntw-evtable .c-cmd { width: 150px; }
+.ntw .ntw-evtable .c-tab { width: 56px; color: var(--ntw-text-2); }
+.ntw .ntw-evtable .c-arg { color: var(--ntw-text-2); }
+.ntw .ntw-evtable .c-out { width: 104px; }
+.ntw .ntw-evtable .c-chk { width: 100px; }
+.ntw .ntw-evtable .c-why { width: 30%; color: var(--ntw-text-2); }
+.ntw .ntw-evtable.is-compact td { padding: 4px 10px; }
+.ntw .ntw-evtable.is-compact .c-why { width: 26%; }
+.ntw .ntw-ev-caret { display: inline-block; vertical-align: -2px; margin-right: 4px; transition: transform var(--ntw-fast); color: var(--ntw-text-3); }
+.ntw tr.is-open .ntw-ev-caret { transform: rotate(90deg); }
+.ntw .ntw-ev-detail td { background: #0C0C11; padding: 10px 14px 12px 38px; cursor: default; white-space: normal; }
+.ntw .ntw-ev-detail-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.4fr); gap: 16px; align-items: start; }
+.ntw .ntw-ev-detail-grid > div { display: flex; flex-direction: column; gap: 3px; }
+.ntw .ntw-ev-detail-grid pre { margin: 0; padding: 8px 10px; border-radius: 6px; background: #08080B; border: 1px solid var(--ntw-border-soft); color: var(--ntw-text-2); font-size: 11px; overflow: auto; }
+.ntw .ntw-ev-note { font-family: var(--ntw-mono); font-size: 11px; }
+.ntw .ntw-ev-note.is-ember { color: #FF9A78; }
+.ntw .ntw-ev-note.is-blue { color: var(--ntw-blue); }
+
+.ntw .ntw-cmd { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px; font: 500 10.5px/1 var(--ntw-mono); letter-spacing: 0.03em; color: var(--ntw-text); background: #1A1A22; border: 1px solid #262630; }
+.ntw .ntw-cmd.is-visit { color: #A9BEFF; border-color: rgba(66,107,255,.3); }
+.ntw .ntw-cmd.is-back, .ntw .ntw-cmd.is-forward { color: #C9C9D3; }
+.ntw .ntw-cmd.is-open_tab, .ntw .ntw-cmd.is-close_tab, .ntw .ntw-cmd.is-switch_tab, .ntw .ntw-cmd.is-next_tab, .ntw .ntw-cmd.is-previous_tab { color: #9FD9C7; border-color: rgba(61,179,137,.22); }
+.ntw .ntw-cmd.is-restore_branch { color: #FFB59E; border-color: rgba(255,101,55,.32); }
+
+/* Event Log screen */
+.ntw .ntw-eventlog { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ntw .ntw-eventlog-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 20px 12px; }
+.ntw .ntw-eventlog-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.ntw .ntw-fchip { height: 24px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--ntw-border-soft); background: transparent; color: var(--ntw-text-3); font: 500 10.5px/1 var(--ntw-mono); letter-spacing: .03em; transition: all var(--ntw-fast); }
+.ntw .ntw-fchip:hover { color: var(--ntw-text); border-color: var(--ntw-border); }
+.ntw .ntw-fchip.is-on { color: var(--ntw-text); background: var(--ntw-elev); border-color: #3A3A46; }
+.ntw .ntw-eventlog-table { flex: 1; min-height: 0; margin: 0 20px 16px; overflow: auto; border: 1px solid var(--ntw-border-soft); border-radius: var(--ntw-r-lg); background: var(--ntw-panel); }
+.ntw .ntw-immutable { display: inline-flex; align-items: center; gap: 6px; color: var(--ntw-text-3); font-size: 11.5px; margin-left: auto; }

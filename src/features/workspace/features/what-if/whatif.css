@@ -1,0 +1,40 @@
+.ntw .ntw-wi-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 14px; padding: 0 20px 20px; align-items: start; }
+.ntw .ntw-wi-side { display: flex; flex-direction: column; gap: 14px; }
+.ntw .ntw-wi-form { display: flex; flex-direction: column; gap: 12px; }
+.ntw .ntw-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--ntw-text-2); }
+.ntw .ntw-field > span { display: flex; justify-content: space-between; }
+.ntw .ntw-textfield { height: 30px; padding: 0 10px; border-radius: var(--ntw-r); border: 1px solid var(--ntw-border); background: #0D0D12; color: var(--ntw-text); font-size: 12.5px; outline: none; }
+.ntw .ntw-textfield:focus { border-color: var(--ntw-violet); }
+.ntw .ntw-range { width: 100%; accent-color: var(--ntw-violet); }
+.ntw .ntw-wi-forkevent { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: #0C0C11; border: 1px solid var(--ntw-border-soft); font-size: 12px; }
+.ntw .ntw-wi-forkevent .ntw-badge { margin-left: auto; }
+.ntw .ntw-wi-arg { font-size: 11px; color: var(--ntw-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.ntw .ntw-wi-note { font-size: 11.5px; line-height: 1.45; }
+.ntw .ntw-wi-busy { padding: 60px 0; display: grid; place-items: center; }
+
+.ntw .ntw-wi-cmp { display: flex; flex-direction: column; gap: 12px; animation: ntw-fade-up 220ms var(--ntw-ease); transition: opacity var(--ntw-fast); }
+.ntw .ntw-wi-cmp.is-busy { opacity: .55; }
+.ntw .ntw-wi-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--ntw-border-soft); }
+.ntw .ntw-wi-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px 16px; min-width: 0; }
+.ntw .ntw-wi-card.is-a { background: linear-gradient(135deg, rgba(66,107,255,.14), rgba(66,107,255,.02) 60%); border-right: 1px solid var(--ntw-border-soft); }
+.ntw .ntw-wi-card.is-b { background: linear-gradient(225deg, rgba(137,96,216,.16), rgba(137,96,216,.02) 60%); }
+.ntw .ntw-wi-card-top { display: flex; align-items: center; gap: 8px; width: 100%; }
+.ntw .ntw-wi-card-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntw .ntw-wi-card-meta { font-size: 11px; color: var(--ntw-text-3); }
+.ntw .ntw-wi-card-cur { font-size: 12.5px; color: var(--ntw-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ntw .ntw-wi-card .ntw-btn { margin-left: -9px; }
+.ntw .ntw-wi-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.ntw .ntw-wi-card.is-a .ntw-wi-dot, .ntw .ntw-wi-dot.is-a { background: var(--ntw-cobalt); box-shadow: 0 0 8px rgba(66,107,255,.7); }
+.ntw .ntw-wi-card.is-b .ntw-wi-dot, .ntw .ntw-wi-dot.is-b { background: var(--ntw-violet); box-shadow: 0 0 8px rgba(137,96,216,.7); }
+.ntw .ntw-wi-graph { height: 290px; flex: none; padding: 0; } /* integration fix: flex none keeps the designed 290px definite, else React Flow measures 0 */
+.ntw .ntw-wi-diff { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.ntw .ntw-wi-cell { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--ntw-border-soft); background: var(--ntw-panel); min-width: 0; }
+.ntw .ntw-wi-cell.is-a { box-shadow: inset 2px 0 0 var(--ntw-cobalt); }
+.ntw .ntw-wi-cell.is-b { box-shadow: inset 2px 0 0 var(--ntw-violet); }
+.ntw .ntw-wi-cell-label { font: 500 10.5px/1.2 var(--ntw-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ntw-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntw .ntw-wi-cell-body { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
+.ntw .ntw-wi-cell-body .ntw-echip { max-width: 150px; height: 24px; }
+.ntw .ntw-wi-big { font-size: 22px; font-weight: 500; }
+.ntw .ntw-wi-cur { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.ntw .ntw-wi-cur .mono { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .ntw .ntw-wi-grid { grid-template-columns: minmax(0, 1fr); } }

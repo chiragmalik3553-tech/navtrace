@@ -6,9 +6,9 @@ NavTrace is a self-validating browser *navigation engine* written in TypeScript.
 
 - The engine (Phases 1–7B) is complete and tested.
 - The approved cinematic landing page is integrated at `/` (Phase 9A; see [docs/LANDING.md](docs/LANDING.md)).
-- **The application workspace is not built yet.** `/app` is a minimal placeholder.
+- The approved application workspace runs at `/app`, connected to the real engine and to IndexedDB (Phase 9B; see [docs/WORKSPACE.md](docs/WORKSPACE.md)). It covers the browser simulator, branching history, the time machine, the recovery lab, what-if navigation, saved sessions, the engine inspector, the event log and an 11-step guided demo.
 
-NavTrace does not load or render web pages: it models navigation history only.
+NavTrace does not load or render web pages: it models navigation history only. The workspace's browser viewport is a modeled page, not an embedded website.
 
 ## What the engine does
 
@@ -47,9 +47,22 @@ npm run dev        # http://localhost:5173
 | Route | What it shows |
 |---|---|
 | `/` | The approved landing page: a scroll-driven three.js particle experience in seven chapters |
-| `/app` | A temporary placeholder; the workspace awaits design approval |
+| `/app` | The NavTrace workspace: every action is a real engine command |
 
-The landing page is code-split, so opening `/app` never downloads three.js. The page loads the Geist fonts from Google Fonts, and a static host needs SPA fallback for `/app`.
+To get started:
+
+1. Open http://localhost:5173/ and click **Launch NavTrace**, or go to http://localhost:5173/app directly.
+2. The workspace opens on `research-session`, a starter session created by real engine commands.
+3. Click **Run guided demo** and step through the 11 steps (each runs real commands; see [docs/WORKSPACE.md](docs/WORKSPACE.md#guided-demo)).
+4. Or explore freely:
+   - **Browser Simulator:** type a URL, Back and Forward, open, close and cycle tabs.
+   - **Branching History:** restore an archived branch.
+   - **Time Machine:** scrub through history (read-only).
+   - **What-if:** fork and compare.
+   - **Recovery Lab:** corrupt a copy and recover it.
+   - **Saved Sessions:** save (⌘S), load, rename, delete, export and import JSON.
+
+Sessions are saved explicitly to IndexedDB in this browser and survive a refresh; there is no autosave. Each route is code-split: `/app` never downloads three.js and `/` never downloads the workspace. The pages load the Geist fonts from Google Fonts. A static host needs SPA fallback so that `/app` loads when opened directly; for a production check, run `npm run build && npm run preview`.
 
 ## Commands
 
@@ -68,8 +81,9 @@ The landing page is code-split, so opening `/app` never downloads three.js. The 
 | Document | Contents |
 |---|---|
 | [docs/ENGINE_API.md](docs/ENGINE_API.md) | Practical API reference for frontend integration |
+| [docs/WORKSPACE.md](docs/WORKSPACE.md) | Workspace integration: engine adapter, feature mapping, guided demo, persistence, browser verification, limitations |
 | [docs/LANDING.md](docs/LANDING.md) | Landing page integration: architecture, routes, lifecycle, browser verification, bundle |
-| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences: three.js, React, Geist fonts, webgl-noise |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences: three.js, React, React Flow, Lucide, Geist fonts, webgl-noise |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, transaction pipeline, validation layers, testing strategy |
 | [docs/DATA_STRUCTURES.md](docs/DATA_STRUCTURES.md) | Hash map, stacks, tab ring, branch archive and their complexity |
 | [docs/FEATURES.md](docs/FEATURES.md) | Command semantics, branch restoration, query API |
@@ -82,12 +96,13 @@ The landing page is code-split, so opening `/app` never downloads three.js. The 
 
 ## Technology
 
-React 19, TypeScript 7 (strict), Vite 8, Oxlint, Vitest with fast-check, `idb` for IndexedDB, and `fake-indexeddb` for tests. The landing page uses three.js 0.149.0 (pinned to the approved rendering) with custom GLSL shaders. React Flow (`@xyflow/react`) and Lucide React are installed for the future workspace.
+React 19, TypeScript 7 (strict), Vite 8, Oxlint, Vitest with fast-check, `idb` for IndexedDB, and `fake-indexeddb` for tests. The landing page uses three.js 0.149.0 (pinned to the approved rendering) with custom GLSL shaders. The workspace uses React Flow (`@xyflow/react`) for graphs and Lucide React for icons.
 
 ## Limitations
 
-- No application workspace yet: only the landing page and a placeholder. No web-page rendering.
-- The landing page has been verified in Chrome only (desktop and mobile emulation), not in Safari, Firefox or on real mobile devices.
-- Storage has been tested only with `fake-indexeddb` under Node, not in real browsers.
+- No web-page rendering: the workspace models navigation; pages are not loaded.
+- The landing page and workspace have been verified in Chrome only (the workspace at 1440×900), not in Safari, Firefox or on real mobile devices. The workspace has no dedicated mobile layout.
+- Workspace persistence is explicit (no autosave), and all engine work runs on the main thread: loading, importing, forking and recovery replay whole sessions synchronously, which suits demonstration-sized sessions. See [docs/WORKSPACE.md](docs/WORKSPACE.md#known-limitations).
+- Storage is tested with `fake-indexeddb` under Node and was exercised in real Chrome through the workspace (save, refresh, load, export, import).
 - Checksums are non-cryptographic: they detect accidental corruption, not deliberate tampering.
 - Per-command cost grows with state size. Very long sessions (many thousands of commands) take seconds to replay or load. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).

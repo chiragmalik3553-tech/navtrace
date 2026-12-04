@@ -2,7 +2,7 @@
 
 The approved cinematic landing page from the Claude Design handoff (`design_handoff_navtrace_landing`) is integrated into the NavTrace app at `/`. The design is frozen: the module was copied byte for byte, and the only code change is one documented behaviour fix (see [Changes from the handoff](#changes-from-the-handoff)).
 
-The real application workspace is **not** designed or implemented. `/app` is a deliberately minimal placeholder until the project owner approves a workspace design.
+> **Update (Phase 9B):** `/app` is now the approved workspace ([WORKSPACE.md](WORKSPACE.md)). `AppPlaceholder` only serves unknown paths (not found). `index.html` also requests Geist weight 600 for the workspace; the landing page uses only 400 and 500 and is unaffected. The landing module source and its CSS chunk are byte-identical to Phase 9A. The landing JS chunk has the same size (443.68 KB) but different minified identifiers, because the shared entry chunk's exports changed now that the workspace also imports React. A Phase 9B rerun of the visual comparison against the standalone on the production build matched within 0.05/255 (desktop) and 0.08/255 (mobile) mean colour per chapter. The "/app" rows below describe the Phase 9A state.
 
 ## Architecture
 

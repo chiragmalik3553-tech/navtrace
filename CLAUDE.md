@@ -37,24 +37,21 @@ Build a self-validating browser navigation engine with independent tab histories
 - Preserve deterministic behavior for future event replay. Do not call `Date.now()`, `Math.random()` or similar in engine logic; inject clocks and ID generators.
 - Work only within the current repository.
 
-## Frontend restriction (narrow Phase 9A authorization)
+## Frontend scope (Phase 9A landing page, Phase 9B workspace)
 
-The project owner has approved exactly one frontend scope: integrating the approved cinematic landing page (the Claude Design handoff) and the minimum routing it needs.
+The project owner has approved two frontend designs, and both are integrated:
 
-Authorized:
+- **Landing page (Phase 9A), design-frozen.** `src/features/landing/` is the approved cinematic landing page, copied from its handoff. No visual, motion, copy, palette, typography or layout changes are allowed; only integration, correctness, compatibility or accessibility fixes, each reported. A content-hash test (`src/tests/landing.test.tsx`) enforces this. It stays independent of `src/engine` and `src/storage`.
+- **Application workspace (Phase 9B), authorized.** `src/features/workspace/` is the approved dashboard handoff, connected to the real engine through `engine-bridge/EngineAdapter.ts`. Preserve its approved design (Ember & Cobalt palette, Geist typography, layouts, graph styling, interactions). Integration, correctness and engine-wiring changes are allowed and must be reported; redesigns are not.
+- App shell: `index.html`, `src/main.tsx`, `src/App.tsx` and the dependency-free router in `src/app/` (`/` landing, `/app` workspace, anything else a minimal not-found page).
 
-- `src/features/landing/`: the approved landing-page module, copied from the handoff with no visual, motion, copy or layout changes. Only integration, correctness, compatibility or accessibility fixes are allowed, and every one must be reported.
-- The app shell needed to host it: `index.html`, `src/main.tsx`, `src/App.tsx`, the minimal router in `src/app/`, and removal or isolation of the Vite starter styles and assets.
-- `/` for the landing page and `/app` for a deliberately minimal temporary placeholder.
+Rules for the workspace:
 
-Still prohibited until the project owner separately approves their designs:
+- Every navigation action goes through the real engine dispatcher; every displayed metric, graph, validation, recovery and comparison result comes from the engine, replay, recovery, what-if or storage APIs. No mock adapters, simulated results or hard-coded success states in production code.
+- One authoritative engine per open session. Historical inspection, forks, comparisons and recovery scenarios never mutate the live engine.
+- The engine must not be modified for the UI. A genuine engine bug needs a reproduction, a regression test and a separately reported minimal fix.
 
-- The real application workspace, dashboard, browser simulator, and the interfaces for branching history, time machine, recovery and what-if navigation.
-- Any change to the approved landing-page design, palette, typography, copy or animation.
-- New visual components, layouts, animations, themes or design systems beyond the above.
-- Additional frontend frameworks, animation libraries (GSAP, Lenis, React Three Fiber, …) or styling libraries.
-
-The landing page must stay independent of `src/engine` and `src/storage`, and the engine must not be modified for it.
+Still prohibited without separate owner approval: changes to either approved design, new visual themes or design systems, and additional frontend frameworks, animation libraries (GSAP, Lenis, React Three Fiber, …) or styling libraries.
 
 ## Git and security rules
 

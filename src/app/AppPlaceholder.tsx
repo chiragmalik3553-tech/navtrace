@@ -1,7 +1,7 @@
 /**
- * Route "/app" (and unknown paths): a deliberately minimal temporary placeholder.
- * The real application workspace is not designed or implemented yet; it needs
- * separate project-owner approval.
+ * Unknown paths: a minimal "not found" page with a link back to the landing
+ * page. (Until Phase 9B it was also the temporary /app placeholder; /app is now
+ * the workspace, see WorkspaceRoute.tsx.)
  */
 import type { MouseEvent } from 'react'
 import { LANDING_PATH } from './routes'

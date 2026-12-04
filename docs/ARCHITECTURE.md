@@ -33,7 +33,7 @@ command (unknown) ──► NavigationEngine.dispatch ──► applyCommand ─
 | `benchmarks/workloads.ts`, `benchmarks/suite.ts` (under `src/`), `benchmarks/run.mjs` | Benchmark-only: deterministic workloads, timed operations, Node runner (`npm run bench`). Not part of the engine |
 | `utils/helpers.ts`, `utils/constants.ts` | Identifier formatting/parsing, URL normalization, `deepFreeze`, limits |
 
-`src/hooks` and `src/components` are empty placeholders for later phases. The approved landing page (Phase 9A) lives in `src/features/landing/` and the minimal app shell and router in `src/app/`. Neither imports the engine; see [LANDING.md](LANDING.md).
+`src/hooks` and `src/components` are empty placeholders for later phases. The approved landing page (Phase 9A) lives in `src/features/landing/` and the app shell and router in `src/app/`; the landing page does not import the engine (see [LANDING.md](LANDING.md)). The approved workspace (Phase 9B) lives in `src/features/workspace/`. Its screens talk only to the `WorkspaceAdapter` interface, implemented by `engine-bridge/EngineAdapter.ts` over `src/engine` and `src/storage`, with one authoritative engine per open session (see [WORKSPACE.md](WORKSPACE.md)). The dependency runs one way only: the engine never imports UI code.
 
 `NavigationEngine.dispatch` is a thin wrapper around the pure `recordStep(state, { seq, stateDigest, previousEventDigest }, input)`. That function snapshots the input, runs `applyCommand` and builds the event. Replay calls the same function, so it can never diverge from live behaviour.
 
