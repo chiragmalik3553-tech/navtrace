@@ -33,7 +33,7 @@ command (unknown) ──► NavigationEngine.dispatch ──► applyCommand ─
 | `benchmarks/workloads.ts`, `benchmarks/suite.ts` (under `src/`), `benchmarks/run.mjs` | Benchmark-only: deterministic workloads, timed operations, Node runner (`npm run bench`). Not part of the engine |
 | `utils/helpers.ts`, `utils/constants.ts` | Identifier formatting/parsing, URL normalization, `deepFreeze`, limits |
 
-`src/hooks` and `src/components` are empty placeholders for later phases.
+`src/hooks` and `src/components` are empty placeholders for later phases. The approved landing page (Phase 9A) lives in `src/features/landing/` and the minimal app shell and router in `src/app/`. Neither imports the engine; see [LANDING.md](LANDING.md).
 
 `NavigationEngine.dispatch` is a thin wrapper around the pure `recordStep(state, { seq, stateDigest, previousEventDigest }, input)`. That function snapshots the input, runs `applyCommand` and builds the event. Replay calls the same function, so it can never diverge from live behaviour.
 

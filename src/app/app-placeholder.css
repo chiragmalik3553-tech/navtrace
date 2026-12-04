@@ -1,0 +1,18 @@
+/* Temporary /app placeholder. Scoped to .nt-app-placeholder; not a design. */
+.nt-app-placeholder {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 48px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+  background: #050507;
+  color: #f5f5f7;
+  font-family: system-ui, sans-serif;
+}
+.nt-app-placeholder h1 { margin: 0; font-size: 24px; font-weight: 500; }
+.nt-app-placeholder p { margin: 0; color: #a6a6b0; }
+.nt-app-placeholder a { color: #7296ff; }

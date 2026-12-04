@@ -37,15 +37,24 @@ Build a self-validating browser navigation engine with independent tab histories
 - Preserve deterministic behavior for future event replay. Do not call `Date.now()`, `Math.random()` or similar in engine logic; inject clocks and ID generators.
 - Work only within the current repository.
 
-## Strict frontend restriction
+## Frontend restriction (narrow Phase 9A authorization)
 
-Frontend development is prohibited until the project owner explicitly approves it.
+The project owner has approved exactly one frontend scope: integrating the approved cinematic landing page (the Claude Design handoff) and the minimum routing it needs.
 
-Do not modify `App.tsx`, `App.css`, `index.css`, `main.tsx` or other frontend files (`src/components`, `src/hooks`, `index.html`, `public`).
+Authorized:
 
-Do not create visual components, layouts, animations, themes, dashboards or design systems.
+- `src/features/landing/`: the approved landing-page module, copied from the handoff with no visual, motion, copy or layout changes. Only integration, correctness, compatibility or accessibility fixes are allowed, and every one must be reported.
+- The app shell needed to host it: `index.html`, `src/main.tsx`, `src/App.tsx`, the minimal router in `src/app/`, and removal or isolation of the Vite starter styles and assets.
+- `/` for the landing page and `/app` for a deliberately minimal temporary placeholder.
 
-Do not install additional frontend frameworks or styling libraries.
+Still prohibited until the project owner separately approves their designs:
+
+- The real application workspace, dashboard, browser simulator, and the interfaces for branching history, time machine, recovery and what-if navigation.
+- Any change to the approved landing-page design, palette, typography, copy or animation.
+- New visual components, layouts, animations, themes or design systems beyond the above.
+- Additional frontend frameworks, animation libraries (GSAP, Lenis, React Three Fiber, …) or styling libraries.
+
+The landing page must stay independent of `src/engine` and `src/storage`, and the engine must not be modified for it.
 
 ## Git and security rules
 

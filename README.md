@@ -2,7 +2,13 @@
 
 NavTrace is a self-validating browser *navigation engine* written in TypeScript. It models what a browser's history and tab system does: per-tab back/forward history, circular tab cycling, branching history and restorable abandoned branches. Every change is validated, audited and replayable.
 
-**Status:** the engine (Phases 1–7B) is complete and tested. **There is no frontend yet.** `src/App.tsx` is still the Vite starter page, and NavTrace does not load or render web pages: it models navigation history only.
+**Status:**
+
+- The engine (Phases 1–7B) is complete and tested.
+- The approved cinematic landing page is integrated at `/` (Phase 9A; see [docs/LANDING.md](docs/LANDING.md)).
+- **The application workspace is not built yet.** `/app` is a minimal placeholder.
+
+NavTrace does not load or render web pages: it models navigation history only.
 
 ## What the engine does
 
@@ -31,6 +37,20 @@ engine.dispatch({ type: 'PREVIOUS_TAB' })
 console.log(getActivePath(engine.state)?.entries.map((e) => e.url))
 ```
 
+## Running the app
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+```
+
+| Route | What it shows |
+|---|---|
+| `/` | The approved landing page: a scroll-driven three.js particle experience in seven chapters |
+| `/app` | A temporary placeholder; the workspace awaits design approval |
+
+The landing page is code-split, so opening `/app` never downloads three.js. The page loads the Geist fonts from Google Fonts, and a static host needs SPA fallback for `/app`.
+
 ## Commands
 
 | Command | Purpose |
@@ -48,6 +68,8 @@ console.log(getActivePath(engine.state)?.entries.map((e) => e.url))
 | Document | Contents |
 |---|---|
 | [docs/ENGINE_API.md](docs/ENGINE_API.md) | Practical API reference for frontend integration |
+| [docs/LANDING.md](docs/LANDING.md) | Landing page integration: architecture, routes, lifecycle, browser verification, bundle |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences: three.js, React, Geist fonts, webgl-noise |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, transaction pipeline, validation layers, testing strategy |
 | [docs/DATA_STRUCTURES.md](docs/DATA_STRUCTURES.md) | Hash map, stacks, tab ring, branch archive and their complexity |
 | [docs/FEATURES.md](docs/FEATURES.md) | Command semantics, branch restoration, query API |
@@ -60,11 +82,12 @@ console.log(getActivePath(engine.state)?.entries.map((e) => e.url))
 
 ## Technology
 
-React 19, TypeScript 7 (strict), Vite 8, Oxlint, Vitest with fast-check, `idb` for IndexedDB, and `fake-indexeddb` for tests. React Flow (`@xyflow/react`) and Lucide React are installed for the future frontend.
+React 19, TypeScript 7 (strict), Vite 8, Oxlint, Vitest with fast-check, `idb` for IndexedDB, and `fake-indexeddb` for tests. The landing page uses three.js 0.149.0 (pinned to the approved rendering) with custom GLSL shaders. React Flow (`@xyflow/react`) and Lucide React are installed for the future workspace.
 
 ## Limitations
 
-- No frontend or page rendering yet.
+- No application workspace yet: only the landing page and a placeholder. No web-page rendering.
+- The landing page has been verified in Chrome only (desktop and mobile emulation), not in Safari, Firefox or on real mobile devices.
 - Storage has been tested only with `fake-indexeddb` under Node, not in real browsers.
 - Checksums are non-cryptographic: they detect accidental corruption, not deliberate tampering.
 - Per-command cost grows with state size. Very long sessions (many thousands of commands) take seconds to replay or load. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
