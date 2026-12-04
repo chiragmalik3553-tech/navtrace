@@ -40,7 +40,7 @@ import { type IdKind, deepFreeze, parseId } from '../utils/helpers'
 import { canonicalJson, checksum } from './digest'
 import { NavigationEngine } from './engine'
 import { diagnoseSession, resumeRecovered } from './recovery'
-import { ReplayTimeline, captureSession, isJsonData, replaySession } from './replay'
+import { ReplayTimeline, captureSession, engineTimeline, isJsonData } from './replay'
 
 const LINEAGE_FORMAT = 'navtrace.fork-lineage'
 const RECORD_FORMAT = 'navtrace.alternative-session'
@@ -132,9 +132,9 @@ export class AlternativeSession {
     return deepFreeze({ format: RECORD_FORMAT, formatVersion: 1, lineage: this.lineage, session: captureSession(this.#engine) })
   }
 
-  /** Independently verifies the alternative's own history by replay. */
+  /** Independently verifies the alternative's own history by replay (each event once; see engineTimeline). */
   verify(): ReplayResult {
-    return replaySession(captureSession(this.#engine))
+    return engineTimeline(this.#engine).verify()
   }
 }
 
@@ -246,7 +246,8 @@ function resolveHistory(source: unknown, label: CommonAncestor['source']): { ok:
   if (source instanceof AlternativeSession || source instanceof NavigationEngine) {
     const engine = source instanceof AlternativeSession ? source.engine : source
     const session = captureSession(engine)
-    timeline = new ReplayTimeline(session)
+    // Verified once per immutable log prefix and reused while the engine is unchanged.
+    timeline = engineTimeline(engine)
     lineage = source instanceof AlternativeSession ? source.lineage : null
     live = engine
     events = () => session.events

@@ -6,7 +6,7 @@
 import { canonicalJson } from '../engine/digest'
 import type { NavigationEngine } from '../engine/engine'
 import { resumeSession } from '../engine/recovery'
-import { captureSession, isJsonData, replaySession } from '../engine/replay'
+import { captureSession, engineTimeline, isJsonData } from '../engine/replay'
 import { AlternativeSession, openAlternativeSession, validateLineage } from '../engine/whatIf'
 import type {
   RecoveredFrom,
@@ -163,12 +163,15 @@ export interface CapturedContent {
 /**
  * Captures a live engine or alternative with the established capture APIs,
  * verifies the capture by replay, and returns an independent JSON copy.
- * The live session is only read.
+ * The live session is only read. Verification goes through engineTimeline,
+ * so saving the same engine again after more commands replays only the new
+ * events (the identical earlier prefix was already verified).
  */
 export function captureContent(source: SessionSource): { ok: true; content: CapturedContent } | { ok: false; error: StorageError } {
   const alternative = source instanceof AlternativeSession ? source : null
-  const session = alternative ? alternative.capture().session : captureSession(source as NavigationEngine)
-  const verified = replaySession(session)
+  const engine = alternative ? alternative.engine : (source as NavigationEngine)
+  const session = captureSession(engine)
+  const verified = engineTimeline(engine).verify()
   if (!verified.ok) {
     return { ok: false, error: { code: 'SESSION_UNVERIFIED', message: `the captured session does not verify: ${verified.failure.message}`, details: verified.failure } }
   }

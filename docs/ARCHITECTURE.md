@@ -1,6 +1,6 @@
 # NavTrace Engine Architecture
 
-Status: Phase 4. Core navigation engine (Phase 1), reliability hardening (Phase 2), branch restoration with a read-only query/graph API (Phase 3), deterministic replay with verified historical inspection (Phase 4, see [REPLAY.md](REPLAY.md)), self-healing recovery (Phase 5, see [RECOVERY.md](RECOVERY.md)), what-if session forking and comparison (Phase 6, see [WHAT_IF.md](WHAT_IF.md)), and local IndexedDB persistence with verified import/export (Phase 7A, see [PERSISTENCE.md](PERSISTENCE.md)). No frontend yet.
+Status: Phase 7B (engine complete; no frontend). Core navigation engine (Phase 1), reliability hardening (Phase 2), branch restoration with a read-only query/graph API (Phase 3), deterministic replay with verified historical inspection (Phase 4, see [REPLAY.md](REPLAY.md)), self-healing recovery (Phase 5, see [RECOVERY.md](RECOVERY.md)), what-if session forking and comparison (Phase 6, see [WHAT_IF.md](WHAT_IF.md)), local IndexedDB persistence with verified import/export (Phase 7A, see [PERSISTENCE.md](PERSISTENCE.md)), and performance optimization with a benchmark suite (Phase 7B, see [PERFORMANCE.md](PERFORMANCE.md)). The API reference for frontend integration is [ENGINE_API.md](ENGINE_API.md). No frontend yet.
 
 ## Overview
 
@@ -30,6 +30,7 @@ command (unknown) ──► NavigationEngine.dispatch ──► applyCommand ─
 | `engine/eventLog.ts` | Append-only audit log, JSON-safe command copies |
 | `engine/digest.ts` | Deterministic state checksum |
 | `types/*.ts` | State, history, command, event and graph types |
+| `benchmarks/workloads.ts`, `benchmarks/suite.ts` (under `src/`), `benchmarks/run.mjs` | Benchmark-only: deterministic workloads, timed operations, Node runner (`npm run bench`). Not part of the engine |
 | `utils/helpers.ts`, `utils/constants.ts` | Identifier formatting/parsing, URL normalization, `deepFreeze`, limits |
 
 `src/hooks` and `src/components` are empty placeholders for later phases.
@@ -40,15 +41,24 @@ command (unknown) ──► NavigationEngine.dispatch ──► applyCommand ─
 
 `applyCommand(state, input, execute = executeCommand)` never mutates `state` and never throws.
 
-1. **Validate the existing state** with `validateState`. If it has any structural violation, the command is rejected with `CORRUPTED_STATE`. The report says `preState: 'invalid'` and lists the violations. The same (still invalid) state object is returned: rejecting a command never makes a corrupted state look valid.
+1. **Validate the existing state** with `validateState`, unless it is a *trusted state* (see below). If it has any structural violation, the command is rejected with `CORRUPTED_STATE`. The report says `preState: 'invalid'` and lists the violations. The same (still invalid) state object is returned: rejecting a command never makes a corrupted state look valid.
 2. **Parse the command** (`parseCommand`). Malformed input is rejected (`MALFORMED_COMMAND`, `UNKNOWN_COMMAND_TYPE`, `INVALID_URL`, `INVALID_TAB_ID`).
-3. **Construct the candidate** with `cloneState`, a deep, unfrozen copy.
+3. **Construct the candidate.** For an untrusted state: `cloneState`, a deep, unfrozen copy sharing nothing. For a trusted state, structural sharing applies:
+   - every container a command may modify is copied: the tab map with its nodes and history stacks, the entry map's bucket list, the archive array and the counters;
+   - the frozen entries, entry-map buckets and archived branches are shared;
+   - the hash map copies a frozen bucket before writing to it (copy-on-write), and an in-place write to a shared frozen record throws, which makes the command `EXECUTION_ERROR`.
 4. **Execute** the command on the candidate. The executor may itself reject (`UNKNOWN_TAB`, `CANNOT_CLOSE_LAST_TAB`) or report a no-op. An exception becomes `EXECUTION_ERROR`.
 5. **Validate the candidate.** Applied commands get `validateState(candidate)`. If that passes, every applied or no-op command gets `validateTransition(before, candidate, command)`.
 6. **Commit or roll back.** If there are violations, the outcome is `INVARIANT_VIOLATION` and the previous state object is kept. A valid no-op keeps the previous state object. A valid applied command commits the candidate after deep-freezing it.
 7. **Log.** `NavigationEngine.dispatch` appends one event for every attempt, whatever the outcome.
 
 `execute` is injectable so tests can prove that steps 5 and 6 reject faulty executors (see `engine.test.ts`). Injection does not bypass validation: whatever the executor produces still passes steps 5 and 6.
+
+**Trusted states (Phase 7B).** A module-private `WeakSet` in `engine.ts` records only two kinds of state:
+- a state committed in step 6 by the built-in executor;
+- the private copy made by `adoptState` (validated after copying).
+
+Both are deep-frozen before they are recorded, so they cannot change afterwards. Only for those exact objects is step 1 skipped: validating them again would always give the same answer. A state that is merely frozen, content-identical, JSON round-tripped, or committed through an injected executor is never trusted and is always fully validated. Step 5 runs for every candidate without exception, so consistency is still verified after every action. `isTrustedState(state)` exposes membership read-only; nothing outside the module can add to the set.
 
 ## State and event boundaries
 
@@ -126,6 +136,10 @@ Every attempted command produces one frozen `NavigationEvent` (`types/events.ts`
 | `whatIf.property.test.ts` | Random parents, fork positions and alternative commands. The fork state equals the recorded state; the alternative runs like the independent reference model; the parent is unchanged; comparison is sound (every shared ID denotes identical content on both sides). Siblings stay isolated; nested forks have valid lineage and verifiable provenance (100 runs each) |
 | `storage.test.ts` | IndexedDB persistence under fake-indexeddb (24 tests; see [PERSISTENCE.md](PERSISTENCE.md#testing)) |
 | `storage.property.test.ts` | Random save/load/continue/update round trips and export/import of random parent and alternative pairs |
+| `compatibility.test.ts` | Phase 7B: session records, an alternative record and an export document captured *before* the optimizations (`src/tests/fixtures`, from commit 99a03a0) still replay with the recorded digests, regenerate byte-identical events, resume, answer historical queries, recover partially, reopen and import |
+| `optimization.test.ts` | Phase 7B safeguards: trusted-state rules (frozen invalid states, injected executors, candidate validation), structural sharing and copy-on-write isolation, `dispatchIf`, single-pass recovery (independent repeated resumptions, approval), timeline reuse and staleness, checkpoint density, storage reuse |
+| `optimization.property.test.ts` | Phase 7B equivalence on long random sessions (up to 250 commands): optimized and conservative paths give identical outcomes, reports, states and digests at every step; the fast digest equals the generic digest; earlier states never change; single-pass recovery equals a public-API rebuild; incremental engine timelines equal one-shot replay |
+| `integration.test.ts` | Phase 7B end to end: browse, branch, restore, cycle tabs, inspect history, fork, compare, recover a corrupted snapshot, save, export, reimport, resume and verify the final history |
 | `replay.property.test.ts` | Replay versus independently recorded live states at random positions (with and without checkpoints, random intervals, JSON round trip, custom initial states); every single random modification is detected at exactly the modified event; every prefix before the modification still verifies |
 | `engine.property.test.ts` | fast-check properties (below) |
 
@@ -163,6 +177,9 @@ Sensitivity checks: bugs were deliberately introduced one at a time, and the sui
   - a trimmed segment keeping its old fork;
   - Forward not cleared on restore;
   - the ancestry check disabled (caught only by the dedicated hidden-cycle test; the random cycle property also trips the neighbouring-chain checks).
+- **Phase 7B** (twelve, against the optimization safeguards): see the table in [AUDIT.md](AUDIT.md#phase-7b-findings).
+  - Ten are caught: two of them only after tests were added for the gaps they exposed.
+  - Two, the content checks in checkpoint inheritance, survive. They are unreachable through the public API (defence in depth); the evidence, and a test pinning the append-only-log invariant that makes them unreachable, are in AUDIT.md.
 
 ## Branch restoration and the navigation graph
 
@@ -186,7 +203,7 @@ Design decisions specific to restoration:
 ## Design decisions
 
 - **Plain data everywhere.** The hash map, linked list and stacks are made of objects, arrays and ID strings. States can therefore be cloned, deep-frozen, compared with `toEqual`, digested, and later stored in IndexedDB without custom serializers.
-- **Clone-validate-commit.** Each command works on a full deep copy. This is simple and obviously isolated, at a cost of O(state) per command (see complexity).
+- **Clone-validate-commit.** Each command works on a candidate copy. Since Phase 7B, unchanged frozen records are shared between consecutive states (structural sharing), and every modifiable container is still copied, so isolation does not depend on the executor behaving well.
 - **Committed states are deep-frozen.** Any later mutation attempt throws, so old state objects remain valid snapshots for future time-machine features.
 - **Pure core plus a thin stateful shell.** `applyCommand` is a pure function; `NavigationEngine` only holds the current state and the log.
 - **Deterministic IDs.** `tab-N`, `entry-N` and `branch-N` come from monotonically increasing counters stored in the state. They are never reused, even after a tab closes.
@@ -201,7 +218,7 @@ Design decisions specific to restoration:
 - **Branch lookup is a linear scan** of the archive (O(B)). Branch IDs are ascending, so a binary search is possible later.
 - **The archive grows with every switch.** Restoration never deletes history, so each sibling switch moves the displaced suffix into a new branch. Branch count is bounded by the number of distinct tips, but IDs grow without bound over a session.
 
-- **Per-command cost is O(state size).** Every command clones, validates (pre-state, candidate and transition), freezes and digests the whole state, so a session of n commands costs O(n²). Measured on one development machine (Vitest, single run, not a benchmark): 1,000 commands took 0.83 ms per command (651 entries); 8,000 commands took 7.2 ms per command (5,201 entries). Fine for interactive sessions of hundreds to a few thousand commands; not for very long sessions. Possible fixes include caching validation of frozen committed states, structural sharing, and incremental validation.
+- **Per-command cost is O(state size).** Every command still validates the candidate (structurally and against the transition rules) and digests the whole state, so a session of n commands costs O(n² log n) in the worst case. Phase 7B removed the redundant pre-state validation, most copying and freezing, and the second replay on load, but kept full per-action validation and the existing digest algorithm. See [PERFORMANCE.md](PERFORMANCE.md) for measurements and the remaining bottlenecks.
 - **The hash map never shrinks** after deletions.
 - **The digest is not a strong hash.** It concatenates two 32-bit FNV-1a passes, which are correlated (their lowest bits are identical functions of the input), so its effective strength is below 64 bits. It is suitable for detecting accidental replay divergence, not for integrity against deliberate tampering. Equal states always give equal digests, regardless of hash-map capacity or object key order. Unequal states can, rarely, collide.
 - **Extra properties on commands are ignored**, not rejected.

@@ -198,7 +198,7 @@ Simulated failures (made by having the fake store's `put` throw) are labelled as
 
 ## Performance (measured under Node with fake-indexeddb; not browser IndexedDB)
 
-Median of 3 runs on one development machine, deterministic command mix:
+Measured in Phase 7A, before the Phase 7B optimizations (median of 3 runs, deterministic command mix). The current before-and-after benchmark is in [PERFORMANCE.md](PERFORMANCE.md):
 
 | Events | Save total | ↳ capture + verify | Load total | ↳ diagnose + rebuild | ↳ read + check | Export | Import total | ↳ parse + verify | Record JSON |
 |---|---|---|---|---|---|---|---|---|---|
@@ -207,10 +207,13 @@ Median of 3 runs on one development machine, deterministic command mix:
 | 2,000 | 3,193 ms | 3,140 ms | 6,285 ms | 6,286 ms | 4 ms | 6 ms | 6,291 ms | 6,288 ms | 786 KiB |
 
 - **Database work is negligible.** The database and copy share of a save was under about 80 ms; at 500 events the subtraction is within measurement noise (it came out slightly negative).
-- **Replay verification dominates:**
-  - save costs one replay;
-  - load and import each cost two (diagnosis, then the rebuild through `dispatch`), as in Phase 5.
-- **Phase 7B** should target these costs (see `AUDIT.md`).
+- **Replay verification dominates.** In Phase 7A, save cost one replay, and load and import cost two each (diagnosis, then the rebuild through `dispatch`).
+- **Phase 7B:**
+  - load, import and the reopening of alternatives cost one replay, because the engine built during diagnosis is reused;
+  - loading an alternative verifies its stored parent once and uses that same verified timeline for the provenance check;
+  - repeated saves and updates of the same live engine verify only the new events (`engineTimeline`).
+
+  Imported and stored records are still fully verified every time; no verification result is cached for them.
 - **Real browser IndexedDB** will differ, especially for large records and on slow disks.
 
 ## Future frontend integration

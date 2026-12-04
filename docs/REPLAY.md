@@ -99,18 +99,31 @@ Every logged command therefore replays faithfully, including malformed ones that
 
 ## Timeline and checkpoints
 
-`new ReplayTimeline(session, { checkpointInterval = 100, maxCheckpoints = 64 })`
+`new ReplayTimeline(session, { checkpointInterval?, maxCheckpoints = 64 })`
+
+The default `checkpointInterval` (Phase 7B) spreads the checkpoint budget over the session: `ceil(eventCount / (maxCheckpoints − 1))`, clamped to 10–100. A 300-event session gets a checkpoint every 10 events; sessions of 6,300 or more events get the previous fixed default of 100. An explicit interval is used as given.
 
 - **Private copy.** The constructor takes a private deep-frozen JSON copy of the session. Later changes to the caller's object cannot reach it, so cached checkpoints can never go stale. A different session means a different timeline instance, so caches are never shared.
 - **Creation.** A checkpoint `{ position, state, stateDigest, lineage }` is stored only when this timeline's own verified replay reaches a multiple of `checkpointInterval`, up to `maxCheckpoints` (position 0 included). `lineage` is the event digest at that position.
   - There is no API to insert a checkpoint. A state is never trusted because it is frozen or because its digest matches.
   - When a checkpoint is used, its lineage is checked against the session's event chain.
-- **Selection.** A query starts from the nearest stored checkpoint at or before the requested position and replays (with verification) only the events after it. `timeline.lastReplay` reports `{ startPosition, eventsReplayed }`.
+- **Selection.** A query starts from the nearest verified state at or before the requested position and replays (with verification) only the events after it. `timeline.lastReplay` reports `{ startPosition, eventsReplayed }`.
+- **Tip and recent positions (Phase 7B).** Besides the interval checkpoints, a timeline keeps two more kinds of verified state:
+  - the furthest position it has verified (the *tip*);
+  - the states of its last 4 queried positions.
+
+  These are bounded (at most 5 extra states), are not listed in `checkpointPositions`, and hold only states this timeline verified. Repeating a query or stepping forward from the previous query replays only the events in between.
+- **Live engines (Phase 7B).** `engineTimeline(engine)` returns a verified timeline of the engine's current session, cached per engine while its log is unchanged. After the engine dispatches more commands, a new timeline is built.
+  - It inherits verified states from the previous one only for the prefix on which both sessions are identical: identical initial state and identical event records, compared by full JSON content, not by digest. By determinism, the same prefix replays to the same states.
+  - Only the new events are then replayed.
+  - The engine's log is private and append-only, so the prefix is in practice always identical; the content check is defence in depth.
+  - `forkSession`, `compareSessions`, `AlternativeSession.verify` and storage saves use it, so repeated forks, comparisons and autosaves of an unchanged or growing engine verify each event only once.
+  - Caller-supplied session records are never cached: they are mutable objects, and a cache could go stale.
 - **Failures.** No checkpoint is created at or beyond a failing event. Failures are not cached; they are recomputed.
 - **Invalidation.** There is none, because the timeline's session copy can never change. To inspect a newer session (for example, after more live commands), capture it again and build a new timeline. The old one stays valid for the old prefix.
-- **Memory.** Each checkpoint holds a full state, so storage is O((min(N / interval, max)) · S).
-  - Measured as JSON size: 21 checkpoints took 425 KiB at 500 events and 1.7 MiB at 2,000 events (in-memory size is larger than the JSON size).
-  - States are not shared between checkpoints, because each committed state is a full copy.
+- **Memory.** At most `maxCheckpoints` + 5 states.
+  - Since Phase 7B, consecutive engine states share unchanged frozen entries, buckets and branches. A checkpoint therefore costs only its own containers: tab nodes, history stacks, the bucket list and changed buckets. It no longer costs a full copy.
+  - The denser default interval stores more checkpoints for mid-size sessions. Measured retained memory is in [PERFORMANCE.md](PERFORMANCE.md#memory).
   - Nothing is persisted.
 
 ## API
@@ -188,15 +201,15 @@ Every digest (state, command, event chain) uses the same non-cryptographic check
 
 ## Known limitations
 
-- Replay is O(N · S log S). Long sessions take seconds (3.1 s for 2,000 events). The Phase 7 optimizations in `docs/AUDIT.md` would reduce the per-event cost.
-- The checkpoint cache is bounded by count, not bytes. It keeps the earliest checkpoints when full, with no eviction policy, and it is in memory only.
+- Replay is O(N · S log S). Phase 7B reduced the constant factors several-fold (see [PERFORMANCE.md](PERFORMANCE.md)), but long single-tab sessions still take over a second at 2,000 events under Node.
+- The checkpoint cache is bounded by count, not bytes. When full, it keeps the earliest interval checkpoints and does not evict them, and it is in memory only. With the default interval this only matters beyond about 6,300 events; the tip and recent states still help there.
 - Sessions from other format or semantics versions are rejected, not migrated.
 - Verification is sequential: the first failure stops it, and later events are not checked.
 - Session-level checks (`eventCount`, `finalEventDigest`) only guard against truncation. Like everything else, they are editable.
 
 ## Recovery (Phase 5)
 
-Recovery is implemented on top of this module; see [RECOVERY.md](RECOVERY.md). Resumption keeps the original session (initial state, events, sequence and digest chain) by rebuilding the engine through `dispatch`, instead of starting a new session from the recovered state.
+Recovery is implemented on top of this module; see [RECOVERY.md](RECOVERY.md). Resumption keeps the original session (initial state, events, sequence and digest chain) instead of starting a new session from the recovered state. Since Phase 7B, prefix verification (`verifySessionPrefix`) replays by dispatching each recorded command into a fresh engine with `NavigationEngine.dispatchIf`, committing a step only when its event matches. Recovery hands out that engine once, so resuming no longer replays a second time.
 
 ## What-if sessions (Phase 6)
 

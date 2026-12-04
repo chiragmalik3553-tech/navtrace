@@ -4,11 +4,13 @@
  * always produces the same states and the same event log.
  *
  * Pipeline for every command (`applyCommand`):
- *   1. validate the existing state (structural invariants)
+ *   1. validate the existing state (structural invariants), unless it is a
+ *      trusted state this module validated and froze itself (see below)
  *   2. parse and validate the command
- *   3. clone the state into a candidate
+ *   3. copy the state into a mutable candidate
  *   4. execute the command on the candidate
- *   5. validate the candidate (structural invariants + transition rules)
+ *   5. validate the candidate (structural invariants + transition rules);
+ *      this happens after every action, without exception
  *   6. commit the frozen candidate only if valid; otherwise keep the old state
  * `NavigationEngine.dispatch` then records the attempt in the event log (7).
  */
@@ -24,16 +26,42 @@ import type {
   ValidationReport,
   Violation,
 } from '../types/events'
-import type { NavigationEntry } from '../types/history'
+import type { ArchivedBranch, NavigationEntry } from '../types/history'
 import { NEW_TAB_URL } from '../utils/constants'
 import { deepFreeze, formatEntryId, formatTabId, isBranchId, isTabId, normalizeUrl } from '../utils/helpers'
 import { discardBranchesOfTab, restoreBranch } from './branchManager'
-import { checksum, computeEventDigest, stateDigest } from './digest'
+import { checksum, checksumOfText, computeEventDigest, stateDigest } from './digest'
 import { EventLog, copyCommand } from './eventLog'
 import { cloneHashMap, createHashMap, hashMapGet, hashMapHas, hashMapSet } from './hashMap'
 import { createEntry, discardHistory, goBack, goForward, visit } from './history'
 import { getTab, ringAppend, ringRemove } from './tabCycle'
 import { validateState, validateTransition } from './validator'
+
+// ---------------------------------------------------------------------------
+// Trusted states
+// ---------------------------------------------------------------------------
+
+/**
+ * States this module built and checked itself: a committed candidate
+ * (structurally valid, matching the transition rules, then deep-frozen) or
+ * the private copy made by `adoptState` (validated after copying, then
+ * deep-frozen). Membership is by object identity in a module-private
+ * WeakSet that only `trust` (also private) adds to. A frozen or
+ * content-identical object built anywhere else is never trusted and is
+ * always validated in full. A trusted state cannot change (it is
+ * transitively frozen), so its earlier validation stays true.
+ */
+const trustedStates = new WeakSet<object>()
+
+function trust(state: BrowserState): BrowserState {
+  trustedStates.add(state)
+  return state
+}
+
+/** True only for a deep-frozen state this module validated and built itself (see trustedStates). */
+export function isTrustedState(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && trustedStates.has(state)
+}
 
 // ---------------------------------------------------------------------------
 // State construction
@@ -64,12 +92,7 @@ export function createInitialState(): BrowserState {
  */
 export function cloneState(state: BrowserState): BrowserState {
   return {
-    tabs: cloneHashMap(state.tabs, (node) => ({
-      id: node.id,
-      prevId: node.prevId,
-      nextId: node.nextId,
-      history: { back: [...node.history.back], current: node.history.current, forward: [...node.history.forward] },
-    })),
+    tabs: cloneHashMap(state.tabs, cloneTabNode),
     headTabId: state.headTabId,
     activeTabId: state.activeTabId,
     entries: cloneHashMap(state.entries, (entry) => ({
@@ -91,6 +114,101 @@ export function cloneState(state: BrowserState): BrowserState {
       nextBranchId: state.counters.nextBranchId,
     },
   }
+}
+
+function cloneTabNode(node: TabNode): TabNode {
+  return {
+    id: node.id,
+    prevId: node.prevId,
+    nextId: node.nextId,
+    history: { back: [...node.history.back], current: node.history.current, forward: [...node.history.forward] },
+  }
+}
+
+/**
+ * The mutable candidate a command is executed on.
+ *
+ * For a trusted state (structural sharing): the entry map's frozen bucket
+ * arrays, bucket entries and navigation entries, and the archived
+ * branches, are shared with the trusted state. Commands add, remove and
+ * replace these records but never modify them in place: the hash map
+ * copies a frozen bucket before writing to it (copy-on-write), and a stray
+ * in-place write to a shared record throws (it is frozen), so the command
+ * is rejected (EXECUTION_ERROR) instead of reaching either state. Every
+ * other container a command may modify is copied: the entry map's bucket
+ * list, the whole tab map with every tab node and its history stacks, the
+ * archive array and the counters. O(T + L + bucket count + B) pointer
+ * copies: no entry, bucket or branch is allocated until it changes.
+ *
+ * Any other state is copied in full (cloneState), sharing nothing.
+ */
+function deriveCandidate(state: BrowserState): BrowserState {
+  if (!trustedStates.has(state)) return cloneState(state)
+  return {
+    tabs: cloneHashMap(state.tabs, cloneTabNode),
+    headTabId: state.headTabId,
+    activeTabId: state.activeTabId,
+    entries: { buckets: [...state.entries.buckets], size: state.entries.size },
+    archive: [...state.archive],
+    counters: {
+      nextTabId: state.counters.nextTabId,
+      nextEntryId: state.counters.nextEntryId,
+      nextBranchId: state.counters.nextBranchId,
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Digest of trusted states
+// ---------------------------------------------------------------------------
+
+const json = JSON.stringify
+
+function entryText(entry: NavigationEntry): string {
+  return `{"id":${json(entry.id)},"parentId":${entry.parentId === null ? 'null' : json(entry.parentId)},"tabId":${json(entry.tabId)},"url":${json(entry.url)}}`
+}
+
+function branchText(branch: ArchivedBranch): string {
+  return `{"entryIds":[${branch.entryIds.map((id) => json(id)).join(',')}],"forkEntryId":${json(branch.forkEntryId)},"id":${json(branch.id)},"replacedByEntryId":${json(branch.replacedByEntryId)},"tabId":${json(branch.tabId)}}`
+}
+
+const ids = (list: readonly string[]) => list.map((id) => json(id)).join(',')
+
+function tabText(node: TabNode): string {
+  const { back, current, forward } = node.history
+  return `{"history":{"back":[${ids(back)}],"current":${json(current)},"forward":[${ids(forward)}]},"id":${json(node.id)},"nextId":${json(node.nextId)},"prevId":${json(node.prevId)}}`
+}
+
+/** `[key,value]` texts of a hash map, sorted by key (the order stateDigest uses). */
+function sortedPairTexts<V>(buckets: readonly (readonly { key: string; value: V }[])[], text: (value: V) => string): string {
+  const pairs: { key: string; value: V }[] = []
+  for (const bucket of buckets) for (const entry of bucket) pairs.push(entry)
+  pairs.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  return pairs.map((pair) => `[${json(pair.key)},${text(pair.value)}]`).join(',')
+}
+
+/**
+ * stateDigest(state) for a trusted state, computed without the generic
+ * canonical serializer. Trusted states have exactly the known shape (they
+ * are built by this module, never with extra properties), so writing their
+ * canonical JSON directly in sorted-key order yields byte-identical text
+ * and therefore the identical digest. (Caching the text of shared records
+ * was measured and rejected: about 10% faster, but it retained roughly 60%
+ * more memory per engine.) Any other state uses the generic stateDigest.
+ */
+function digestOf(state: BrowserState): string {
+  if (!trustedStates.has(state)) return stateDigest(state)
+  const { counters } = state
+  return checksumOfText(
+    `{"activeTabId":${json(state.activeTabId)},"archive":[${state.archive.map(branchText).join(',')}],` +
+      `"counters":{"nextBranchId":${json(counters.nextBranchId)},"nextEntryId":${json(counters.nextEntryId)},"nextTabId":${json(counters.nextTabId)}},` +
+      `"entries":[${sortedPairTexts(state.entries.buckets, entryText)}],"headTabId":${json(state.headTabId)},"tabs":[${sortedPairTexts(state.tabs.buckets, tabText)}]}`,
+  )
+}
+
+/** Digest of a state: identical to stateDigest, faster for trusted states. */
+export function engineStateDigest(state: BrowserState): string {
+  return digestOf(state)
 }
 
 // ---------------------------------------------------------------------------
@@ -262,7 +380,8 @@ export function applyCommand(state: BrowserState, input: unknown, execute: Execu
   ): TransitionResult => ({ state, commandType, outcome, reason, target, validation })
 
   // 1. Existing state. A corrupted state is reported as such and left untouched.
-  const preViolations = validateState(state)
+  //    A trusted state was validated when it was built and cannot have changed.
+  const preViolations = trustedStates.has(state) ? [] : validateState(state)
   if (preViolations.length > 0) {
     return unchanged('rejected', 'CORRUPTED_STATE', null, { preState: 'invalid', candidate: 'not-evaluated', violations: preViolations })
   }
@@ -273,7 +392,7 @@ export function applyCommand(state: BrowserState, input: unknown, execute: Execu
   const { command } = parsed
 
   // 3-4. Candidate and execution.
-  const candidate = cloneState(state)
+  const candidate = deriveCandidate(state)
   let result: ExecutionResult
   try {
     result = execute(candidate, command)
@@ -295,7 +414,11 @@ export function applyCommand(state: BrowserState, input: unknown, execute: Execu
   // 6. Commit.
   const valid: ValidationReport = { preState: 'valid', candidate: 'valid', violations: [] }
   if (result.kind === 'noop') return unchanged('noop', result.reason, result.target, valid)
-  return { state: deepFreeze(candidate), commandType, outcome: 'applied', reason: null, target: result.target, validation: valid }
+  // Only the built-in executor's results become trusted: an injected executor
+  // could insert a frozen object with mutable contents, which deepFreeze skips.
+  const committed = deepFreeze(candidate)
+  if (execute === executeCommand) trust(committed)
+  return { state: committed, commandType, outcome: 'applied', reason: null, target: result.target, validation: valid }
 }
 
 // ---------------------------------------------------------------------------
@@ -334,7 +457,7 @@ export function adoptState(input: BrowserState): BrowserState {
   }
   const copied = validateState(copy)
   if (copied.length > 0) throw new InvalidStateError(copied)
-  return deepFreeze(copy)
+  return trust(deepFreeze(copy))
 }
 
 /** Position of a step within a session: what the engine knows before applying the command. */
@@ -363,7 +486,7 @@ export interface StepResult {
 export function recordStep(state: BrowserState, context: StepContext, input: unknown): StepResult {
   const command = copyCommand(input)
   const result = applyCommand(state, command)
-  const digestAfter = result.state === state ? context.stateDigest : stateDigest(result.state)
+  const digestAfter = result.state === state ? context.stateDigest : digestOf(result.state)
   const content = {
     seq: context.seq,
     commandType: result.commandType,
@@ -403,8 +526,8 @@ export class NavigationEngine {
    * `initialState`) before any command runs.
    */
   constructor(initialState?: BrowserState) {
-    this.#initialState = initialState === undefined ? deepFreeze(createInitialState()) : adoptState(initialState)
-    this.#initialStateDigest = stateDigest(this.#initialState)
+    this.#initialState = adoptState(initialState === undefined ? createInitialState() : initialState)
+    this.#initialStateDigest = digestOf(this.#initialState)
     this.#state = this.#initialState
     this.#digest = this.#initialStateDigest
     this.#lastEventDigest = this.#initialStateDigest
@@ -435,11 +558,25 @@ export class NavigationEngine {
    * outcome exactly.
    */
   dispatch(input: unknown): NavigationEvent {
+    return this.dispatchIf(input, () => true)!
+  }
+
+  /**
+   * Computes the next step exactly like `dispatch`, then commits it (state,
+   * digests, log) only if `accept(event)` returns true. Otherwise, or if
+   * `accept` throws, the engine is left exactly as it was and nothing is
+   * logged. The step is always computed by the engine from its own state:
+   * `accept` can only decline it, never supply or alter a state or event.
+   * Verified replay uses this to build a resumable engine in the same pass
+   * that verifies a recorded session.
+   */
+  dispatchIf(input: unknown, accept: (event: NavigationEvent) => boolean): NavigationEvent | null {
     const step = recordStep(
       this.#state,
       { seq: this.#log.size + 1, stateDigest: this.#digest, previousEventDigest: this.#lastEventDigest },
       input,
     )
+    if (accept(step.event) !== true) return null
     this.#state = step.state
     this.#digest = step.stateDigest
     this.#lastEventDigest = step.event.eventDigest

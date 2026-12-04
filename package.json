@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:property": "vitest run .property.test",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "bench": "node --expose-gc benchmarks/run.mjs"
   },
   "dependencies": {
     "@xyflow/react": "^13.0.3",

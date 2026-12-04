@@ -3,6 +3,13 @@
  * (arrays and objects only) so that it can be cloned, frozen, serialized
  * and compared structurally. All operations are deterministic: the same
  * sequence of operations always yields the same bucket layout.
+ *
+ * Copy-on-write buckets: a map may share frozen bucket arrays (and their
+ * frozen entries) with an immutable map it was derived from. Writes never
+ * modify a frozen bucket or entry: hashMapSet and hashMapDelete first
+ * replace a frozen bucket with a private copy, and an existing key gets a
+ * new entry object instead of an in-place update. Maps without frozen
+ * buckets behave exactly as before.
  */
 import { HASH_MAP_INITIAL_CAPACITY, HASH_MAP_MAX_LOAD_FACTOR } from '../utils/constants'
 
@@ -64,13 +71,23 @@ function resize<V>(map: HashMap<V>, capacity: number): void {
   }
 }
 
+/** The bucket for `key`, replaced by a private copy first if it is frozen (shared). */
+function writableBucket<V>(map: HashMap<V>, key: string): HashEntry<V>[] {
+  const index = hashString(key) % map.buckets.length
+  const bucket = map.buckets[index]
+  if (bucket === undefined) throw new Error('HashMap has no buckets')
+  if (!Object.isFrozen(bucket)) return bucket
+  const copy = [...bucket]
+  map.buckets[index] = copy
+  return copy
+}
+
 export function hashMapSet<V>(map: HashMap<V>, key: string, value: V): void {
-  const bucket = bucketFor(map, key)
-  for (const entry of bucket) {
-    if (entry.key === key) {
-      entry.value = value
-      return
-    }
+  const index = bucketFor(map, key).findIndex((entry) => entry.key === key)
+  const bucket = writableBucket(map, key)
+  if (index !== -1) {
+    bucket[index] = { key, value }
+    return
   }
   bucket.push({ key, value })
   map.size++
@@ -80,10 +97,9 @@ export function hashMapSet<V>(map: HashMap<V>, key: string, value: V): void {
 }
 
 export function hashMapDelete<V>(map: HashMap<V>, key: string): boolean {
-  const bucket = bucketFor(map, key)
-  const index = bucket.findIndex((entry) => entry.key === key)
+  const index = bucketFor(map, key).findIndex((entry) => entry.key === key)
   if (index === -1) return false
-  bucket.splice(index, 1)
+  writableBucket(map, key).splice(index, 1)
   map.size--
   return true
 }

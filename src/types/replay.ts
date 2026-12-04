@@ -84,7 +84,12 @@ export type HistoricalGraphResult =
   | { ok: false; failure: ReplayFailure }
 
 export interface TimelineOptions {
-  /** Store a checkpoint every this many events (positive integer). Default 100. */
+  /**
+   * Store a checkpoint every this many events (positive integer). Default:
+   * ceil(eventCount / (maxCheckpoints - 1)), clamped to 10..100, so the
+   * default budget covers the whole session when it has at most
+   * 100 × (maxCheckpoints - 1) events.
+   */
   checkpointInterval?: number
   /** Maximum stored checkpoints, including position 0 (positive integer). Default 64. */
   maxCheckpoints?: number

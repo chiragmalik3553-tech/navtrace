@@ -81,7 +81,58 @@ The documented behaviours were preserved. Visiting the current URL is a no-op, c
 |---|---|---|
 | Medium | `compareSessions` reported `SHARED_HISTORY` for any two histories with identical verified start content and events, including independently created sessions. Equivalent content is not evidence of ancestry. | `relationship.ancestry` (`SAME_SOURCE`, `VERIFIED_LINEAGE`, `CLAIMED_COMMON_FORK`, `NOT_ESTABLISHED`) and a new kind `EQUIVALENT_CONTENT`. Regression tests in `whatIf.test.ts`; one Phase 6 expectation (equal states with different lineage) was updated accordingly |
 
-## Performance notes for Phase 7
+## Phase 7B findings
+
+| Severity | Finding | Resolution |
+|---|---|---|
+| Medium (performance) | Loading or importing a session, reopening an alternative and accepting a partial recovery each replayed the session twice: diagnosis, then a rebuild through `dispatch`. | Diagnosis now replays into a fresh engine with `dispatchIf`, committing a step only when its event matches the recording. The first resumption hands out that engine; later resumptions still rebuild independently. Load, import and resume are 5.1–5.9× faster at 500 events and above |
+| Medium (performance) | Loading a stored alternative replayed four times: alternative diagnosis and rebuild, a full parent verification, and a separate parent replay to the fork position. | One alternative replay, plus one parent timeline that serves both the full verification and the fork-position lookup |
+| Medium (performance) | Forking or comparing a live engine fully re-verified its whole log on every call, and every save of the same engine re-verified everything. | `engineTimeline(engine)` caches a verified timeline per engine and log snapshot. A longer log inherits the verified states of the identical prefix (checked by content), so only new events are replayed. Repeated forks went from about 0.6 s to under 1 ms at 2,000 events, and autosave from about 0.64 s to about 0.03 s |
+| Low (performance) | With the fixed default interval of 100, a session of up to 100 events had only one usable checkpoint, so ten random queries cost more than three full replays. | The default interval spreads the checkpoint budget over the session (10–100 events). Timelines also keep their verified tip and the last 4 queried positions |
+| Low (design) | `new NavigationEngine()` froze its default initial state without validating it; only supplied states went through `adoptState`. | The default initial state also goes through `adoptState` (validated, copied, frozen), so it is a trusted state like any other |
+| Design safeguard | Trusting committed states could have been bypassed by an injected executor. It could insert an object that is frozen at the top level but mutable inside; `deepFreeze` skips such objects, so the state could later change while still trusted. | Only commits made by the built-in executor become trusted. A regression test inserts such an object and confirms that later validation catches the corruption |
+| Rejected optimization | Caching the canonical text of shared entries for the digest was about 10% faster on the deep workload, but it retained about 60% more memory per engine (1.8 MiB vs 1.1 MiB at 2,000 events); V8 keeps each cached text's concatenation pieces alive. | Removed; the specialized serializer stays without caches |
+
+Mutation checks for the new safeguards (each mutation applied alone; the full suite run):
+
+| Mutation | Result |
+|---|---|
+| Trust any frozen state (skip pre-validation) | Caught |
+| Trust commits made by injected executors | Caught |
+| Skip candidate validation for trusted pre-states | Caught |
+| Share an untrusted (frozen) caller state in the candidate | Initially survived; caught after adding the "frozen but untrusted external state" test |
+| Hand out the diagnosis engine twice | Caught |
+| Reuse an engine timeline after new events | Caught |
+| Commit replay steps whose event did not match | Caught |
+| Fast digest serializes the wrong field | Caught (46 tests) |
+| Copy-on-write disabled for frozen buckets | Caught (155 tests) |
+| Skip the full parent verification when loading an alternative | Initially survived; caught after adding the "parent damaged after the fork position" test |
+| M6: checkpoint inheritance without the event-content check. M12: checkpoint inheritance without the initial-state check | **Both survive; both are redundant defence in depth, not a reachable defect** (final acceptance gate, evidence below) |
+
+**The two surviving mutations (final acceptance gate).** Both remove a content check in `inheritCheckpoints` (`replay.ts`). That hook copies verified states from an older `ReplayTimeline` into a newer one, but only for the prefix on which both sessions are identical.
+
+- **M6** stops comparing the event records of the prefix.
+- **M12** stops comparing the initial states.
+
+Why no test can detect them:
+
+- The hook's only caller is `engineTimeline(engine)`, which pairs an engine's new timeline only with that **same engine's** previous one.
+- An engine's initial state is a `readonly` private field.
+- Its log is a private, append-only `EventLog` whose events are deep-frozen and never replaced.
+- So the compared prefixes are always identical, and neither check can fire through any public API.
+
+Evidence:
+
+1. With both checks instrumented to throw if they would ever reject, the full suite (385 tests at the time) exercised the inheritance path 39 times and the checks fired 0 times.
+2. A randomized stress run made 1,050 inheritance calls over 150 engines (mixed and deep workloads, growing in 8 chunks, with forks). The checks fired 0 times, and every incremental timeline query matched an independent one-shot replay.
+
+The genuine gap was elsewhere: nothing pinned the invariant that makes the checks redundant. A new test ("keeps earlier log events and the initial state identical as an engine grows") asserts that earlier log events stay the identical frozen objects and that the initial state is unchanged after later commands. A mutation that rebuilds earlier events in the log view (P1) is caught only by that test.
+
+The checks are kept as cheap protection against future refactoring (for example, if timelines were ever shared between engines). No test-only hook was added to reach them, and no test was weakened.
+
+## Performance notes for Phase 7 (status after Phase 7B)
+
+Status of each item below: **trusted-state registry**: implemented. **Structural sharing**: implemented (shared frozen entries, branches and copy-on-write buckets; tab nodes and histories are still copied). **Single snapshot**: partly implemented (transition snapshots no longer copy records). **Single rebuild for recovery and persistence**: implemented. **Comparison reuse**: implemented for live engines (`engineTimeline`). **Incremental validation and incremental digest**: *not* implemented. The first would weaken the "validate after every action" guarantee; the second would need a new digest algorithm and would change every stored digest. Both are deferred; see [PERFORMANCE.md](PERFORMANCE.md#remaining-bottlenecks). **Log reads**: unchanged.
 
 The verified per-command cost is O(S log S): pre-validation, cloning, candidate validation, two transition snapshots, a deep freeze and a digest sort, each O(S). These numbers are unchanged from Phase 1. Opportunities, none implemented:
 

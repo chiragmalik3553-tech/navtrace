@@ -21,7 +21,7 @@ import type {
 } from '../types/replay'
 import { deepFreeze } from '../utils/helpers'
 import { canonicalJson, checksum, stateDigest } from './digest'
-import { InvalidStateError, type NavigationEngine, adoptState, recordStep } from './engine'
+import { InvalidStateError, NavigationEngine, adoptState, recordStep } from './engine'
 import { copyCommand } from './eventLog'
 import { getNavigationGraph } from './queries'
 
@@ -30,8 +30,12 @@ export const REPLAY_FORMAT_VERSION = 1
 /** Bump whenever command semantics change in a way that alters recorded outcomes or states. */
 export const ENGINE_SEMANTICS_VERSION = 1
 
-const DEFAULT_CHECKPOINT_INTERVAL = 100
+/** Default interval bounds: the default spreads maxCheckpoints over the session, between these limits. */
+const MIN_DEFAULT_INTERVAL = 10
+const MAX_DEFAULT_INTERVAL = 100
 const DEFAULT_MAX_CHECKPOINTS = 64
+/** Verified states of the most recently queried positions kept per timeline, besides interval checkpoints. */
+const RECENT_POSITIONS = 4
 const MAX_JSON_DEPTH = 64
 const OUTCOMES = ['applied', 'noop', 'rejected']
 
@@ -227,47 +231,64 @@ const COMPARISONS: Comparison[] = [
   ['stateDigestAfter', 'STATE_DIGEST_AFTER_MISMATCH', (e) => e.stateDigestAfter],
 ]
 
-/**
- * Re-executes and verifies one recorded event. Returns the verified
- * checkpoint after it, or the failure.
- */
-function verifyEvent(from: Checkpoint, slot: EventSlot): { ok: true; next: Checkpoint; event: NavigationEvent } | { ok: false; failure: ReplayFailure } {
-  const position = from.position + 1
-  const fail = (code: ReplayFailureCode, message: string, extra: Partial<ReplayFailure> = {}) =>
-    ({ ok: false, failure: { code, message, position, lastVerifiedPosition: from.position, ...extra } }) as const
+/** Where verification stands: position, state digest and event-digest lineage. */
+type Cursor = Pick<Checkpoint, 'position' | 'stateDigest' | 'lineage'>
 
-  if (!slot.ok) return fail(slot.code, slot.message)
+function eventFailure(from: Cursor, code: ReplayFailureCode, message: string, extra: Partial<ReplayFailure> = {}): ReplayFailure {
+  return { code, message, position: from.position + 1, lastVerifiedPosition: from.position, ...extra }
+}
+
+/** Checks a recorded event before it is re-executed: readable, next in sequence, unmodified command, matching pre-state. */
+function precheck(from: Cursor, slot: EventSlot): { ok: true; recorded: NavigationEvent } | { ok: false; failure: ReplayFailure } {
+  const position = from.position + 1
+  if (!slot.ok) return { ok: false, failure: eventFailure(from, slot.code, slot.message) }
   const recorded = slot.event
   if (recorded.seq !== position) {
     const kind = recorded.seq > position ? 'an event is missing' : 'an event is duplicated or out of order'
-    return fail('SEQUENCE_MISMATCH', `expected seq ${position} but found ${recorded.seq}: ${kind}`, { expected: position, actual: recorded.seq })
+    return { ok: false, failure: eventFailure(from, 'SEQUENCE_MISMATCH', `expected seq ${position} but found ${recorded.seq}: ${kind}`, { expected: position, actual: recorded.seq }) }
   }
   const commandDigest = checksum(recorded.command)
   if (commandDigest !== recorded.commandDigest) {
-    return fail('COMMAND_MODIFIED', 'the command does not match its recorded command digest', { expected: recorded.commandDigest, actual: commandDigest })
+    return { ok: false, failure: eventFailure(from, 'COMMAND_MODIFIED', 'the command does not match its recorded command digest', { expected: recorded.commandDigest, actual: commandDigest }) }
   }
   if (recorded.stateDigestBefore !== from.stateDigest) {
-    return fail('STATE_DIGEST_BEFORE_MISMATCH', 'the recorded pre-state digest differs from the replayed state', { expected: recorded.stateDigestBefore, actual: from.stateDigest })
+    return { ok: false, failure: eventFailure(from, 'STATE_DIGEST_BEFORE_MISMATCH', 'the recorded pre-state digest differs from the replayed state', { expected: recorded.stateDigestBefore, actual: from.stateDigest }) }
   }
+  return { ok: true, recorded }
+}
 
-  const step = recordStep(from.state, { seq: position, stateDigest: from.stateDigest, previousEventDigest: from.lineage }, recorded.command)
-  const produced = step.event
+/** Compares the re-produced event with the recorded one; null if they match exactly (including the chained digest). */
+function compareProduced(from: Cursor, recorded: NavigationEvent, produced: NavigationEvent): ReplayFailure | null {
   const differing = COMPARISONS.filter(([, , pick]) => canonicalJson(pick(recorded)) !== canonicalJson(pick(produced)))
   if (differing.length > 0) {
     const [field, code, pick] = differing[0]!
-    return fail(code, `recorded ${field} differs from the replayed result`, {
+    return eventFailure(from, code, `recorded ${field} differs from the replayed result`, {
       expected: pick(recorded),
       actual: pick(produced),
       differences: differing.map(([name]) => name),
     })
   }
   if (produced.eventDigest !== recorded.eventDigest) {
-    return fail('EVENT_DIGEST_MISMATCH', 'event content matches replay but the chained event digest does not: the record was edited or re-sealed', {
+    return eventFailure(from, 'EVENT_DIGEST_MISMATCH', 'event content matches replay but the chained event digest does not: the record was edited or re-sealed', {
       expected: recorded.eventDigest,
       actual: produced.eventDigest,
     })
   }
-  return { ok: true, next: { position, state: step.state, stateDigest: step.stateDigest, lineage: produced.eventDigest }, event: produced }
+  return null
+}
+
+/**
+ * Re-executes and verifies one recorded event. Returns the verified
+ * checkpoint after it, or the failure.
+ */
+function verifyEvent(from: Checkpoint, slot: EventSlot): { ok: true; next: Checkpoint; event: NavigationEvent } | { ok: false; failure: ReplayFailure } {
+  const checked = precheck(from, slot)
+  if (!checked.ok) return checked
+  const position = from.position + 1
+  const step = recordStep(from.state, { seq: position, stateDigest: from.stateDigest, previousEventDigest: from.lineage }, checked.recorded.command)
+  const failure = compareProduced(from, checked.recorded, step.event)
+  if (failure) return { ok: false, failure }
+  return { ok: true, next: { position, state: step.state, stateDigest: step.stateDigest, lineage: step.event.eventDigest }, event: step.event }
 }
 
 function positiveInteger(value: number | undefined, fallback: number, name: string): number {
@@ -275,6 +296,9 @@ function positiveInteger(value: number | undefined, fallback: number, name: stri
   if (!Number.isSafeInteger(resolved) || resolved < 1) throw new RangeError(`${name} must be a positive integer, got ${String(value)}`)
   return resolved
 }
+
+/** Module-private hook (assigned in ReplayTimeline's static block) used by engineTimeline. */
+let inheritCheckpoints: (target: ReplayTimeline, source: ReplayTimeline) => void = () => undefined
 
 /**
  * Verified, checkpoint-assisted access to one session's timeline.
@@ -286,6 +310,13 @@ function positiveInteger(value: number | undefined, fallback: number, name: stri
  * by verified replay of the same event prefix; they cannot be supplied from
  * outside, and a state is never trusted because it is frozen or because its
  * digest matches.
+ *
+ * Besides the interval checkpoints (`checkpointPositions`, at most
+ * `maxCheckpoints`), a timeline keeps the furthest position it has verified
+ * and the states of its last few queried positions (RECENT_POSITIONS), so
+ * repeated and neighbouring queries resume from close by. Both are bounded
+ * and hold only states this instance verified (or, for engineTimeline,
+ * states verified for an identical initial state and event prefix).
  */
 export class ReplayTimeline {
   readonly #interval: number
@@ -294,12 +325,58 @@ export class ReplayTimeline {
   readonly #session: ReadSession | null
   readonly #sessionId: string
   readonly #checkpoints = new Map<number, Checkpoint>()
+  /** The furthest verified position (never beyond a failing event). */
+  #tip: Checkpoint | null = null
+  /** Verified states of the most recently queried positions, newest last. */
+  #recent: Checkpoint[] = []
   #lastReplay: ReplayStats | null = null
 
+  static {
+    /**
+     * Copies `source`'s verified states into `target` for the longest
+     * prefix on which both sessions are identical: same initial state
+     * content, and events 1..k identical record by record (compared by full
+     * JSON content, not by digest). By determinism of replay, the verified
+     * state after k identical events of an identical initial state is the
+     * same state. Nothing is copied when the sessions start differently.
+     */
+    inheritCheckpoints = (target, source) => {
+      const a = source.#session
+      const b = target.#session
+      if (!a || !b || a.initial.stateDigest !== b.initial.stateDigest) return
+      if (JSON.stringify(a.initial.state) !== JSON.stringify(b.initial.state)) return
+      const known = [...source.#checkpoints.values(), ...(source.#tip ? [source.#tip] : []), ...source.#recent]
+      const furthest = Math.min(Math.max(...known.map((c) => c.position)), b.events.length)
+      let shared = 0
+      while (shared < furthest) {
+        const x = a.events[shared]
+        const y = b.events[shared]
+        if (!x?.ok || !y?.ok || JSON.stringify(x.event) !== JSON.stringify(y.event)) break
+        shared++
+      }
+      for (const checkpoint of known) {
+        if (checkpoint.position === 0 || checkpoint.position > shared) continue
+        const onGrid = checkpoint.position % target.#interval === 0
+        if (onGrid && !target.#checkpoints.has(checkpoint.position) && target.#checkpoints.size < target.#maxCheckpoints) {
+          target.#checkpoints.set(checkpoint.position, checkpoint)
+        }
+        target.#remember(checkpoint)
+      }
+      target.#recent = target.#recent.filter((c) => c.position <= shared)
+      for (const checkpoint of source.#recent) if (checkpoint.position <= shared && !target.#recent.includes(checkpoint)) target.#recent.push(checkpoint)
+      target.#recent = target.#recent.slice(-RECENT_POSITIONS)
+    }
+  }
+
   constructor(session: unknown, options: TimelineOptions = {}) {
-    this.#interval = positiveInteger(options.checkpointInterval, DEFAULT_CHECKPOINT_INTERVAL, 'checkpointInterval')
+    const explicitInterval = options.checkpointInterval === undefined ? null : positiveInteger(options.checkpointInterval, MAX_DEFAULT_INTERVAL, 'checkpointInterval')
     this.#maxCheckpoints = positiveInteger(options.maxCheckpoints, DEFAULT_MAX_CHECKPOINTS, 'maxCheckpoints')
     const read = readSession(session, true)
+    // Default: spread the checkpoint budget over the whole session, at most every
+    // MAX_DEFAULT_INTERVAL and at least every MIN_DEFAULT_INTERVAL events.
+    const length = read.ok ? read.session.events.length : 0
+    this.#interval =
+      explicitInterval ?? Math.min(MAX_DEFAULT_INTERVAL, Math.max(MIN_DEFAULT_INTERVAL, Math.ceil(length / Math.max(1, this.#maxCheckpoints - 1))))
     if (read.ok) {
       this.#session = read.session
       this.#failure = null
@@ -351,12 +428,15 @@ export class ReplayTimeline {
       const verified = verifyEvent(current, session.events[current.position]!)
       if (!verified.ok) {
         this.#lastReplay = { startPosition, eventsReplayed: current.position - startPosition }
+        this.#remember(current)
         return deepFreeze({ ok: false, failure: verified.failure })
       }
       current = verified.next
       this.#maybeCheckpoint(current)
     }
     this.#lastReplay = { startPosition, eventsReplayed: position - startPosition }
+    this.#remember(current)
+    if (!this.#recent.includes(current)) this.#recent = [...this.#recent.filter((c) => c.position !== current.position), current].slice(-RECENT_POSITIONS)
 
     if (position === length && current.lineage !== session.finalEventDigest) {
       return deepFreeze({
@@ -390,9 +470,15 @@ export class ReplayTimeline {
     return this.stateAt(this.length)
   }
 
+  /** Records a verified checkpoint as the tip if it is the furthest verified position so far. */
+  #remember(checkpoint: Checkpoint): void {
+    if (!this.#tip || checkpoint.position > this.#tip.position) this.#tip = checkpoint
+  }
+
   #nearestCheckpoint(position: number): Checkpoint {
     let best = this.#checkpoints.get(0)!
-    for (const checkpoint of this.#checkpoints.values()) {
+    const candidates = [...this.#checkpoints.values(), ...this.#recent, ...(this.#tip ? [this.#tip] : [])]
+    for (const checkpoint of candidates) {
       if (checkpoint.position <= position && checkpoint.position > best.position) best = checkpoint
     }
     // Defensive lineage check: a checkpoint must belong to this session's verified prefix.
@@ -411,6 +497,31 @@ export class ReplayTimeline {
     if (this.#checkpoints.size >= this.#maxCheckpoints) return
     this.#checkpoints.set(checkpoint.position, checkpoint)
   }
+}
+
+// ---------------------------------------------------------------------------
+// Verified timelines of live engines
+// ---------------------------------------------------------------------------
+
+const engineTimelines = new WeakMap<NavigationEngine, { log: readonly NavigationEvent[]; timeline: ReplayTimeline }>()
+
+/**
+ * A ReplayTimeline over a live engine's current session (captureSession),
+ * reused across calls while the engine's log is unchanged. After the engine
+ * dispatches more commands, a new timeline is built for the longer session
+ * and inherits the verified states of the previous one only for the prefix
+ * on which both sessions are identical (compared by content), so only the
+ * new events need replaying. Verification itself is never skipped: every
+ * event of the session is verified by replay, once.
+ */
+export function engineTimeline(engine: NavigationEngine): ReplayTimeline {
+  const log = engine.log
+  const cached = engineTimelines.get(engine)
+  if (cached && cached.log === log) return cached.timeline
+  const timeline = new ReplayTimeline(captureSession(engine))
+  if (cached) inheritCheckpoints(timeline, cached.timeline)
+  engineTimelines.set(engine, { log, timeline })
+  return timeline
 }
 
 // ---------------------------------------------------------------------------
@@ -481,20 +592,44 @@ export type PrefixVerificationResult = { ok: true; prefix: VerifiedPrefix } | { 
  * verified. Normal replay (`replaySession`, `ReplayTimeline`) is unchanged.
  */
 export function verifySessionPrefix(session: unknown): PrefixVerificationResult {
+  return verifySessionIntoEngine(session).result
+}
+
+/**
+ * verifySessionPrefix, performed by dispatching every recorded command into
+ * a fresh engine (NavigationEngine.dispatchIf) instead of into detached
+ * states: each step is committed only after the produced event matched the
+ * recorded one, so the engine always stands exactly at the verified
+ * prefix. Returns that engine alongside the result (null when the envelope
+ * or initial state failed), so that recovery can resume without a second
+ * replay. Internal to the recovery engine: callers that want a live engine
+ * use resumeSession / resumeRecovered / acceptPartialRecovery, which keep
+ * the approval rules.
+ */
+export function verifySessionIntoEngine(session: unknown): { result: PrefixVerificationResult; engine: NavigationEngine | null } {
   const read = readSession(session, false)
-  if (!read.ok) return deepFreeze(read)
+  if (!read.ok) return { result: deepFreeze(read), engine: null }
   const { initial, events, declaredEventCount, finalEventDigest } = read.session
-  let current = initial
-  const verifiedEvents: NavigationEvent[] = []
-  let eventFailure: ReplayFailure | null = null
+  const engine = new NavigationEngine(initial.state)
+  let current: Cursor = initial
+  let failed: ReplayFailure | null = null
   for (const slot of events) {
-    const verified = verifyEvent(current, slot)
-    if (!verified.ok) {
-      eventFailure = verified.failure
+    const checked = precheck(current, slot)
+    if (!checked.ok) {
+      failed = checked.failure
       break
     }
-    verifiedEvents.push(verified.event)
-    current = verified.next
+    const verdict: { failure: ReplayFailure | null } = { failure: null }
+    const from = current
+    const produced = engine.dispatchIf(checked.recorded.command, (event) => {
+      verdict.failure = compareProduced(from, checked.recorded, event)
+      return verdict.failure === null
+    })
+    if (!produced) {
+      failed = verdict.failure
+      break
+    }
+    current = { position: from.position + 1, stateDigest: produced.stateDigestAfter, lineage: produced.eventDigest }
   }
 
   let footerFailure: ReplayFailure | null = null
@@ -504,7 +639,7 @@ export function verifySessionPrefix(session: unknown): PrefixVerificationResult 
       expected: declaredEventCount,
       actual: events.length,
     })
-  } else if (eventFailure === null && finalEventDigest !== current.lineage) {
+  } else if (failed === null && finalEventDigest !== current.lineage) {
     footerFailure = sessionFailure('INCOMPLETE_SESSION', 'every present event verified, but the last one does not chain to finalEventDigest: events may be missing from the end', {
       lastVerifiedPosition: current.position,
       expected: finalEventDigest,
@@ -512,19 +647,20 @@ export function verifySessionPrefix(session: unknown): PrefixVerificationResult 
     })
   }
 
-  return deepFreeze({
+  const result: PrefixVerificationResult = deepFreeze({
     ok: true,
     prefix: {
       verifiedPosition: current.position,
       eventsPresent: events.length,
-      initialState: initial.state,
-      initialStateDigest: initial.stateDigest,
-      state: current.state,
+      initialState: engine.initialState,
+      initialStateDigest: engine.initialStateDigest,
+      state: engine.state,
       stateDigest: current.stateDigest,
       eventDigest: current.lineage,
-      verifiedEvents,
-      eventFailure,
+      verifiedEvents: engine.log,
+      eventFailure: failed,
       footerFailure,
     },
   })
+  return { result, engine }
 }

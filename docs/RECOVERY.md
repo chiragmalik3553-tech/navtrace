@@ -32,11 +32,18 @@ diagnoseSession(session, { currentState? })
        → RecoveryResult (deep-frozen, registered in a module-private WeakMap)
 
 resumeRecovered(result) / acceptPartialRecovery(result, approval)
-  └─ new NavigationEngine(verifiedInitialState) + dispatch(each verified command)
+  ├─ first time: the engine built during diagnosis (already at the verified prefix)
+  └─ later times: new NavigationEngine(verifiedInitialState) + dispatch(each verified command)
        → identical log, seq numbers, digest chain, counters and state (each rebuilt event is compared)
 ```
 
-**Why rebuild through `dispatch`.** The engine has no way to accept an existing history, and adding one would open a path around validation. Re-dispatching the verified commands from the verified initial state goes through the full transaction for every command and reproduces the identical events. Every rebuilt event is compared with the verified one (`REBUILD_DIVERGED` if they ever differ). The cost is one more replay.
+**Single pass (Phase 7B).** Diagnosis verifies the session by dispatching every recorded command into a fresh engine with `NavigationEngine.dispatchIf`. The engine computes each step from its own state; the step is committed only if the produced event matches the recorded event field by field, including the chained digest. The engine therefore always stands exactly at the verified prefix. It is built only through the public constructor and full transaction pipeline, with no privileged path, no supplied state or history, and no "verified" flag.
+
+- The engine is kept privately with the result (in the module-private `WeakMap`) and handed out by the first `resumeRecovered` or `acceptPartialRecovery`, then released.
+- Every later resumption of the same result rebuilds an independent engine through `dispatch`, comparing each event (`REBUILD_DIVERGED`), as before. No engine is ever handed out twice.
+- Loading, importing and reopening alternatives therefore cost one replay instead of two.
+
+**Why there is no privileged rebuild.** The engine has no way to accept an existing history, and adding one would open a path around validation. Re-executing the verified commands through the full transaction reproduces the identical events.
 
 **Why results cannot be forged.** Resumption only accepts objects returned by `diagnoseSession`, which records each of them in a `WeakMap` private to `recovery.ts`. A JSON copy, a spread copy or a hand-written object is refused (`NOT_A_RECOVERY_RESULT`). There is no "verified" flag anywhere for a caller to set.
 
@@ -160,10 +167,10 @@ Notation: N = events, S = state size.
 |---|---|
 | `diagnoseSession` | One verification pass: O(N · S log S), the same as strict replay. Plus O(session size) JSON copying, and O(S) validation and comparison of a snapshot |
 | Partial diagnosis failing at k | O(k · S log S) |
-| `resumeRecovered` / `acceptPartialRecovery` | One more replay of the verified events: O(k · S log S) |
+| `resumeRecovered` / `acceptPartialRecovery` | First call per result: O(1) (reuses the diagnosis engine). Later calls: one more replay, O(k · S log S) |
 | Memory | Diagnosis JSON-copies the record (O(session size)). A result keeps the verified events (re-produced, frozen; needed for resumption) and the verified state; intermediate states are not retained. Unverified events are JSON-copied (O(suffix size)) |
 
-Measured on one development machine (Node 26, median of 3 runs, deterministic command mix with restorations; indicative only):
+Measured before Phase 7B (Node 26, median of 3 runs, deterministic command mix with restorations; indicative only). Current before-and-after measurements are in [PERFORMANCE.md](PERFORMANCE.md):
 
 | Events | Strict replay | Diagnose (healthy) | Diagnose (damaged snapshot) | Resume | Diagnose (corrupted at the middle event) | Accept partial |
 |---|---|---|---|---|---|---|
@@ -178,7 +185,7 @@ Sizes at 2,000 events:
 - report: 1.5 KiB;
 - unverified half of the log: 437 KiB.
 
-Recovery is neither constant-time nor linear: it inherits the engine's state-size-dependent per-command cost. The Phase 7 notes in `AUDIT.md` list the optimizations, which apply equally here. A privileged rebuild path could also avoid the second replay, but only if it keeps the same verification guarantees.
+Recovery is neither constant-time nor linear: it inherits the engine's state-size-dependent per-command cost. Phase 7B removed the second replay (see "Single pass" above) and reduced the per-command constant factors; see [PERFORMANCE.md](PERFORMANCE.md).
 
 ## Future integration
 

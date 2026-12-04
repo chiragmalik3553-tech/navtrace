@@ -147,14 +147,14 @@ Notation: N = parent events, S = state size, k = fork position.
 
 | Operation | Cost |
 |---|---|
-| `forkSession` (`FULL_SESSION`) | One full verified replay of the parent, plus O(S) adoption |
+| `forkSession` (`FULL_SESSION`) | One full verified replay of the parent, plus O(S) adoption. For a live engine or alternative (Phase 7B), the verified timeline is cached per engine (`engineTimeline`): repeated forks of an unchanged engine replay nothing, and after new commands only the new events are verified |
 | `forkSession` (`PREFIX`) | Replay of k events |
 | `forkSession` from a verified `ReplayTimeline` | Replay from the nearest checkpoint (≤ interval events), plus O(S) |
 | `compareSessions` | Captures (JSON copy) of both sides; replays needed for provenance and common-ancestor states (O(k · S log S)); O(S) comparison |
-| `openAlternativeSession` | Recovery diagnosis plus rebuild (two replays of the alternative), plus a parent replay to the fork position when `parent` is given |
+| `openAlternativeSession` | One replay of the alternative (Phase 7B: the diagnosis engine is reused, no rebuild), plus a parent replay to the fork position when `parent` is given |
 | Memory | One full fork state per alternative (it becomes the alternative's event 0); lineage ≈ 0.4 KiB per nesting level |
 
-Measured on one development machine (Node 26; median of 3 runs where noted; deterministic command mix; indicative only):
+Measured before Phase 7B (Node 26; median of 3 runs where noted; deterministic command mix; indicative only). Current before-and-after figures are in [PERFORMANCE.md](PERFORMANCE.md):
 
 | Parent events | Fork, `FULL_SESSION` (mid, median of 3) | Fork, `PREFIX` (mid, median of 3) | Timeline build (verify) | Fork from verified timeline (10 forks, average) | One-shot `PREFIX` fork (10 forks, average) | Compare parent vs alternative (+200 events, median of 3) | Verify alternative (200 events, median of 3) |
 |---|---|---|---|---|---|---|---|
