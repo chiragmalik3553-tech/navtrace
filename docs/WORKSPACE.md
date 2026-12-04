@@ -244,6 +244,29 @@ Real headless Chrome 158 (hardware WebGL, Apple M5) at 1440×900, driven through
 - the complete 11-step guided demo;
 - route isolation (dynamic import only; no three.js, landing or prototype imports).
 
+## Release readiness (Phase 10A)
+
+**Lint warnings.** The 54 Oxlint warnings were reviewed. None affects runtime behaviour, so none was suppressed or "fixed" by restructuring approved code:
+
+- **36 `react(jsx-key)`:** `[label, value]` data tuples passed to `KV`, which renders each value as the single child of a `<dd>` in an index-keyed row. They are not React lists.
+- **12 `react(set-state-in-effect)`:** intentional resets and synchronisation. Examples: clearing an error when the demo step changes, clamping the fork slider, resetting the address bar when the current entry changes, stopping playback at the end, and falling back to the active tab when a viewed tab is closed.
+- **2 `react-hooks(exhaustive-deps)`:**
+  - **Inspector:** the "unnecessary" `snapshot` dependency is what re-runs validation after every state change. Removing it would be a bug.
+  - **Browser Simulator:** the dependencies `cur?.id` / `cur?.url` are exactly the values the effect uses.
+- **4 `react(only-export-components)`:** these only affect development hot reload.
+
+**Empirical confirmation.** React's development build logged 0 warnings or errors while every screen was exercised at three viewport sizes.
+
+**Viewports.** Every screen was checked at 1280×800, 1366×768 and 1440×900 (156 controls per size):
+
+- page-level horizontal overflow;
+- every control can be scrolled into view, sits inside the viewport and is not covered;
+- no control is clipped by an `overflow: hidden` ancestor that the user cannot scroll.
+
+One real defect was found and fixed. At 1280 px the Saved Sessions grid's column minimums (1,048 px) exceeded the table width (1,010 px), and the table is `overflow: hidden` above 1180 px. The Delete icon was therefore cut off and unreachable. The name and type column minimums were lowered (200→160, 170→150 px). Column widths at 1366 and 1440 px are unchanged. After the fix, no problems remain at any of the three sizes. The toggle switches report as "covered" by their own track, which is the intended `<label>`-wrapped input.
+
+**Production build.** The 32-check end-to-end suite passed at 1440×900 and at 1280×800, with 0 console problems. It covers all 11 guided-demo steps, explicit save, refresh, verified listing and load from real browser IndexedDB, export, re-import and invalid-import refusal, and direct navigation to `/app`. The exported file is a `navtrace.export` v1 document containing the stored session's 34 events and digest chain.
+
 ## Known limitations
 
 - **No autosave.** Saving is explicit (see Persistence).
@@ -251,6 +274,7 @@ Real headless Chrome 158 (hardware WebGL, Apple M5) at 1440×900, driven through
 - **After a refresh,** the starter session is recreated with the same name as a saved copy of it, if one was saved. The saved copy is the row with a revision, not marked "never saved".
 - **Recovery Lab copies are not kept as sessions.** A recovered copy of the open session is shown, not opened. Stored-record recovery does save a new record.
 - **Checksums are non-cryptographic.** Recovery detects accidental corruption and inconsistency, not deliberate tampering that rewrites every digest consistently.
-- **Lint warnings.** `npm run lint` reports 54 warnings, all in the handoff's UI code: missing `key` on `[label, value]` row tuples, setState in effects, and similar. There are 0 errors. They were left as delivered rather than restructuring approved components.
-- **Untested environments:** Chrome only (desktop, 1440×900); no dedicated mobile layout.
+- **Lint warnings.** `npm run lint` reports 54 warnings and 0 errors, all in the handoff's UI code. They were reviewed and classified as having no runtime effect (see Release readiness).
+- **Untested environments:** Chrome only (desktop: 1280×800, 1366×768, 1440×900); no dedicated mobile layout.
+- **HTTPS required in production:** IDs come from `crypto.randomUUID`, which needs a secure context (HTTPS or localhost).
 - **Inspector complexity table:** documented figures (matching [DATA_STRUCTURES.md](DATA_STRUCTURES.md)), not measurements.

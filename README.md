@@ -22,7 +22,33 @@ NavTrace does not load or render web pages: it models navigation history only. T
 - **What-if sessions.** A session can be forked at any verified position, with lineage and lineage-aware comparison.
 - **Local persistence.** Sessions are stored in IndexedDB with revision conflict detection, verified loading and JSON import and export.
 
-The data structures (hash map, stacks, circular tab list) are implemented in the project, not taken from libraries. The engine (`src/engine`, `src/types`, `src/utils`) does not depend on React or the DOM.
+The engine (`src/engine`, `src/types`, `src/utils`) does not depend on React or the DOM.
+
+## The four headline features
+
+| Feature | In the workspace (`/app`) | Engine API behind it |
+|---|---|---|
+| **Branching History** | Go Back and visit somewhere new: the abandoned forward path is kept as an archived branch, drawn as a Git-style tree. **Restore branch** makes it the active path again, and the path it replaces is archived in turn, so nothing is lost | `VISIT`, `RESTORE_BRANCH`, `getNavigationGraph` |
+| **Browser Time Machine** | Scrub, step or play through every recorded event and inspect the tabs, stacks, event and graph at that position. Read-only: the live session never changes. **Fork from #N** starts a what-if | `ReplayTimeline` (verified replay with checkpoints) |
+| **Recovery Lab** | Inject a real fault (broken tab links, missing active tab, invalid history, modified, missing or truncated events, …) into an isolated copy. The engine diagnoses it as HEALTHY, FULLY_RECOVERED, PARTIAL_RECOVERY_AVAILABLE or UNRECOVERABLE and rebuilds the verified state. Partial recovery requires explicit approval | `diagnoseSession`, `resumeRecovered`, `acceptPartialRecovery` |
+| **What-if Navigation** | Fork an independent alternative session at any verified position, browse differently and compare: shared ancestry versus merely equivalent content, divergence point, entries and branches only on each side. The original is never modified | `forkSession`, `compareSessions` |
+
+Supporting all four: independent per-tab histories, circular tab cycling, validation of every command, an immutable event log with chained checksums, and local persistence (IndexedDB) with verified JSON export and import.
+
+## Data structures
+
+Implemented in the project, not taken from libraries (details and complexity in [docs/DATA_STRUCTURES.md](docs/DATA_STRUCTURES.md)):
+
+| Structure | Used for | Key operations |
+|---|---|---|
+| Hash map: separate chaining, FNV-1a, doubles above load factor 0.75, copy-on-write buckets | Tabs and entries by ID | get / set / delete O(1) average |
+| Two stacks per tab (arrays, top at the end) | Back and Forward history | push / pop O(1) amortized |
+| Circular doubly linked list (`prevId` / `nextId` through the tab map) | Tab order, NEXT_TAB / PREVIOUS_TAB with wrap-around | next / previous O(1) |
+| Branch archive (ordered list of parent-linked entry chains) | Abandoned forward paths, restorable | archive O(F), restore O(D + L + A + B) |
+| Parent links between entries (a tree per tab) | Navigation graph and ancestry | ancestry O(depth) |
+| Append-only event log with chained checksums | Audit, replay, recovery | append O(1 + command size) |
+
+A complete validated command costs O(S log S) for state size S, because the whole state is validated and digested before it is committed.
 
 ## Quick example
 
@@ -37,11 +63,14 @@ engine.dispatch({ type: 'PREVIOUS_TAB' })
 console.log(getActivePath(engine.state)?.entries.map((e) => e.url))
 ```
 
-## Running the app
+## Installation and running
+
+Requirements: Node.js 22.12 or later (22.12+, 24 or 26; Vite 8 itself accepts 20.19+, but the test runner needs 22.12+) and npm. No backend, account or environment variables are needed.
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run dev                      # development server, http://localhost:5173 (or the next free port)
+npm run build && npm run preview # production build, served locally with SPA fallback
 ```
 
 | Route | What it shows |
@@ -63,6 +92,22 @@ To get started:
    - **Saved Sessions:** save (⌘S), load, rename, delete, export and import JSON.
 
 Sessions are saved explicitly to IndexedDB in this browser and survive a refresh; there is no autosave. Each route is code-split: `/app` never downloads three.js and `/` never downloads the workspace. The pages load the Geist fonts from Google Fonts. A static host needs SPA fallback so that `/app` loads when opened directly; for a production check, run `npm run build && npm run preview`.
+
+## Deploying as a static site
+
+`npm ci && npm run build` produces a static site in `dist/` (no server code, no environment variables). Requirements for the host:
+
+- **SPA fallback:** every path that is not a file must return `dist/index.html` with status 200, so that `/app` works when opened directly or refreshed. Examples:
+  - Netlify: `/* /index.html 200` in `_redirects`.
+  - Vercel: already configured by `vercel.json` in the repository root (`/(.*)` → `/index.html`; real files such as `/assets/*` are served first).
+  - nginx: `try_files $uri $uri/ /index.html;`.
+  - Cloudflare Pages: serves SPA fallback by default when no `404.html` exists.
+  - GitHub Pages has no rewrites. Copying `index.html` to `404.html` works, but `/app` is then served with status 404.
+- **Domain root:** serve at the root of a domain (Vite `base` is `/`, and the router uses absolute `/` and `/app` paths). A sub-path deployment needs `base` and router changes.
+- **HTTPS:** session storage and forking use `crypto.randomUUID`, which browsers provide only in secure contexts (HTTPS or localhost).
+- **Caching:** files under `dist/assets/` are content-hashed and can be cached as immutable. `index.html` should not be cached long-term.
+- **External requests:** the page loads Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`). A Content-Security-Policy, if you add one, must allow these and inline style attributes.
+- **Data location:** saved sessions are stored per browser and per origin. Moving to another domain starts with an empty session list (export and import JSON to move them).
 
 ## Commands
 
@@ -101,8 +146,10 @@ React 19, TypeScript 7 (strict), Vite 8, Oxlint, Vitest with fast-check, `idb` f
 ## Limitations
 
 - No web-page rendering: the workspace models navigation; pages are not loaded.
-- The landing page and workspace have been verified in Chrome only (the workspace at 1440×900), not in Safari, Firefox or on real mobile devices. The workspace has no dedicated mobile layout.
-- Workspace persistence is explicit (no autosave), and all engine work runs on the main thread: loading, importing, forking and recovery replay whole sessions synchronously, which suits demonstration-sized sessions. See [docs/WORKSPACE.md](docs/WORKSPACE.md#known-limitations).
+- The landing page and workspace have been verified in Chrome only (the workspace at 1280×800, 1366×768 and 1440×900), not in Safari, Firefox or on real mobile devices. The workspace is designed for laptop and desktop screens and has no dedicated mobile layout.
+- Workspace persistence is explicit (no autosave), and all engine work runs on the main thread: loading, importing, forking and recovery replay whole sessions synchronously, which suits demonstration-sized sessions. After a browser refresh the workspace starts with a fresh starter session; saved sessions are under **Saved Sessions**. See [docs/WORKSPACE.md](docs/WORKSPACE.md#known-limitations).
+- Saved sessions live in this browser's IndexedDB (not encrypted; the browser may clear it). Export JSON to keep a copy. There is no server-side storage or sharing.
+- The pages load the Geist fonts from Google Fonts, and there is no favicon yet.
 - Storage is tested with `fake-indexeddb` under Node and was exercised in real Chrome through the workspace (save, refresh, load, export, import).
 - Checksums are non-cryptographic: they detect accidental corruption, not deliberate tampering.
 - Per-command cost grows with state size. Very long sessions (many thousands of commands) take seconds to replay or load. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).

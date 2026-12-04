@@ -4,7 +4,7 @@
 .ntw .ntw-sess-toolbar .ntw-proto { margin-left: auto; }
 .ntw .ntw-proto .ntw-select { height: 26px; font-size: 12px; }
 .ntw .ntw-sess-table { border: 1px solid var(--ntw-border-soft); border-radius: var(--ntw-r-lg); background: var(--ntw-panel); overflow: hidden; }
-.ntw .ntw-sess-row { display: grid; grid-template-columns: minmax(200px, 1.4fr) minmax(170px, 1.2fr) 70px 140px 150px 230px; align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; border-bottom: 1px solid #17171E; font-size: 12.5px; transition: background var(--ntw-fast); }
+.ntw .ntw-sess-row { display: grid; grid-template-columns: minmax(160px, 1.4fr) minmax(150px, 1.2fr) 70px 140px 150px 230px; /* release fix: minimums lowered (200→160, 170→150) so the actions column fits at 1280px instead of being clipped by overflow:hidden */ align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; border-bottom: 1px solid #17171E; font-size: 12.5px; transition: background var(--ntw-fast); }
 .ntw .ntw-sess-row:last-child { border-bottom: 0; }
 .ntw .ntw-sess-row:not(.is-head):hover { background: #121218; }
 .ntw .ntw-sess-row.is-head { min-height: 34px; font-size: 11px; font-weight: 500; color: var(--ntw-text-3); background: #0E0E13; }
